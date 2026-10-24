@@ -106,15 +106,32 @@ final class UsageStatusItemController {
         env.usage.refresh(force: true)
         panel.setContentSize(panel.contentView?.fittingSize ?? NSSize(width: 320, height: 380))
         let br = bwin.convertToScreen(button.convert(button.bounds, to: nil))   // 按钮屏幕坐标
-        panel.setFrameTopLeftPoint(NSPoint(x: br.maxX - panel.frame.width, y: br.minY - 4))   // 右对齐、贴按钮下方
+        // 水平中心对齐按钮、贴按钮下方；靠屏幕边放不下时贴边收回（留 4pt），不出屏
+        var x = br.midX - panel.frame.width / 2
+        if let vf = bwin.screen?.visibleFrame {
+            x = min(max(x, vf.minX + 4), vf.maxX - panel.frame.width - 4)
+        }
+        panel.setFrameTopLeftPoint(NSPoint(x: x, y: br.minY - 4))
         panel.orderFrontRegardless()
-        panelMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
-            self?.dismissPanel()
+        panelMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] e in
+            guard let self else { return }
+            if !self.isOnButton(e) { self.dismissPanel() }
         }
         panelLocalMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] e in
-            if e.window !== self?.panel { self?.dismissPanel() }
+            guard let self else { return e }
+            if e.window !== self.panel && !self.isOnButton(e) { self.dismissPanel() }
             return e
         }
+    }
+
+    /// 这下点击是否落在额度按钮上（按屏幕坐标判）。点按钮要放行给 togglePopover 收起——
+    /// 若被点外收起的监听抢先收掉，同一下点击随即又把面板打开（开→关→开），图标就永远关不掉。
+    /// 不能按窗口判：新系统的状态项由系统进程托管，同一下点击先作为全局事件（window 为 nil）
+    /// 到达、再转发成本地事件（NSStatusBarWindow），两条监听都会收到
+    private func isOnButton(_ e: NSEvent) -> Bool {
+        guard e.type == .leftMouseDown, let button = statusItem?.button, let bwin = button.window else { return false }
+        let pt = e.window.map { $0.convertPoint(toScreen: e.locationInWindow) } ?? e.locationInWindow   // 全局事件本就是屏幕坐标
+        return bwin.convertToScreen(button.convert(button.bounds, to: nil)).contains(pt)
     }
 
     private func dismissPanel() {
