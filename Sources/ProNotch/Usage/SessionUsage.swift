@@ -143,7 +143,7 @@ enum SessionUsage {
         var remainder = Data()
         let usageNeedle = [UInt8]("\"usage\"".utf8)
         let titleNeedle = [UInt8]("custom-title".utf8)
-        while let chunk = try? fh.read(upToCount: 8 * 1024 * 1024), !chunk.isEmpty {
+        forEachChunk(fh) { chunk in
             filePos += UInt64(chunk.count)
             var data = remainder
             data.append(chunk)
@@ -397,7 +397,7 @@ enum SessionUsage {
         var filePos = startOffset
         var remainder = Data()
         let needle = [UInt8]("token_count".utf8)
-        while let chunk = try? fh.read(upToCount: 8 * 1024 * 1024), !chunk.isEmpty {
+        forEachChunk(fh) { chunk in
             filePos += UInt64(chunk.count)
             var data = remainder
             data.append(chunk)
@@ -424,6 +424,17 @@ enum SessionUsage {
         }
         scan.tail = remainder
         return scan
+    }
+
+    /// 逐块读到文件尾，每块一个自动释放池：read(upToCount:) 返回的分块挂在池上，
+    /// 池若包在整个文件外，分块要攒到读完才放，峰值≈文件体积——
+    /// 819MB 的会话把启动峰值顶到 1.1GB（2026-10-24 实测，改后扫描峰值 949→98MB）
+    private static func forEachChunk(_ fh: FileHandle, _ body: (Data) -> Void) {
+        while autoreleasepool(invoking: { () -> Bool in
+            guard let chunk = try? fh.read(upToCount: 8 * 1024 * 1024), !chunk.isEmpty else { return false }
+            body(chunk)
+            return true
+        }) {}
     }
 
     /// 单行落桶。粗筛（含 token_count 才解析）在这里再核一次，残行也能直接喂
@@ -562,16 +573,14 @@ enum SessionUsage {
                 let out = (u["outputTokens"] as? NSNumber)?.intValue ?? 0
                 sum += max(0, input - cachedRead) + out
             }
-            while let chunk = try? fh.read(upToCount: 8 * 1024 * 1024), !chunk.isEmpty {
-                autoreleasepool {
-                    var data = remainder; data.append(chunk)
-                    var start = data.startIndex
-                    while let nl = data[start...].firstIndex(of: newline) {
-                        consume(data[start..<nl])
-                        start = data.index(after: nl)
-                    }
-                    remainder = Data(data[start...])
+            forEachChunk(fh) { chunk in
+                var data = remainder; data.append(chunk)
+                var start = data.startIndex
+                while let nl = data[start...].firstIndex(of: newline) {
+                    consume(data[start..<nl])
+                    start = data.index(after: nl)
                 }
+                remainder = Data(data[start...])
             }
             consume(remainder)   // 末行没有换行结尾时，最后一条记录只在这里——漏掉的正是最新那笔
         }
