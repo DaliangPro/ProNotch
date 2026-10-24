@@ -1,0 +1,1265 @@
+{
+  "version": "2.19",
+  "children": [
+    {
+      "type": "frame",
+      "id": "cH4Q0",
+      "x": 0,
+      "y": 0,
+      "name": "Components",
+      "fill": "#000000",
+      "gap": 40,
+      "padding": 20,
+      "children": [
+        {
+          "type": "frame",
+          "id": "KGQkn",
+          "name": "Icon Claude",
+          "reusable": true,
+          "width": 100,
+          "height": 100,
+          "children": [
+            {
+              "type": "path",
+              "id": "H04Ifu",
+              "name": "Glyph",
+              "geometry": "M19.6 66.5l19.7-11 0.3-1-0.3-0.5-1 0-3.3-0.2-11.2-0.4-9.7-0.4-9.5-0.5-2.4-0.5-2.2-2.9 0.2-1.5 2-1.3 2.9 0.3 6.3 0.4 9.5 0.6 6.9 0.4 10.2 1.1 1.6 0 0.3-0.7-0.6-0.4-0.4-0.4-9.9-6.6-10.6-7-5.6-4.1-3-2-1.5-2-0.7-4.2 2.8-3 3.7 0.3 0.9 0.2 3.7 2.9 8 6.1 10.3 7.7 1.6 1.2 0.6-0.4 0-0.3-0.6-1.1-5.7-10.2-6-10.4-2.7-4.3-0.7-2.6-0.1-0.2 0-0.1 0-0.2-0.1-0.2 0-0.1 0-0.2-0.1-0.1 0-0.2 0-0.2 0-0.2-0.1-0.1 0-0.2 0-0.2 0-0.1 0-0.2 0-0.2 0-0.1 0-0.2 3.1-4.2 1.7-0.6 4.1 0.6 1.8 1.5 2.6 5.9 4.2 9.2 6.4 12.7 1.9 3.7 1.1 3.5 0.3 1 0.7 0 0-0.6 0.5-7.1 1-8.7 1-11.2 0.3-3.2 1.6-3.8 3.1-2 2.4 1.1 2 2.9-0.3 1.8-1.2 7.7-2.3 12.2-1.5 8 0.9 0 1-1 4.1-5.4 6.9-8.6 3-3.4 3.6-3.8 2.2-1.8 4.4 0 3.1 4.7-1.4 4.9-4.4 5.6-3.7 4.7-5.3 7.1-3.3 5.7 0.3 0.5 0.8-0.1 11.9-2.6 6.4-1.1 7.7-1.3 3.5 1.6 0.4 1.6-1.4 3.4-8.2 2-9.6 1.9-14.4 3.4-0.1 0.1 0.2 0.3 6.4 0.6 2.8 0.2 6.8 0 12.5 0.9 3.3 2.2 2 2.6-0.3 2.1-5.1 2.5-6.8-1.6-16-3.8-5.5-1.3-0.7 0 0 0.4 4.6 4.5 8.3 7.5 10.5 9.7 0.5 2.4-1.4 1.9-1.4-0.2-9.2-6.9-3.5-3.1-8-6.7-0.6 0 0 0.7 1.9 2.7 9.8 14.6 0.5 4.5-0.7 1.5-2.6 0.9-2.8-0.5-5.7-8-5.9-9.1-4.7-8.1-0.6 0.4-2.8 30.2-1.4 1.5-3 1.2-2.5-1.9-1.4-3.1 1.4-6.2 1.6-8 1.3-6.4 1.2-7.9 0.7-2.6 0-0.2-0.6 0.1-6 8.2-9.1 12.2-7.2 7.7-1.7 0.7-3-1.5 0.3-2.8 1.7-2.4 9.9-12.7 6-7.8 3.9-4.6 0-0.6-0.3 0-26.4 17.1-4.7 0.6-2-1.9 0.2-3.1 1-1 8-5.4-0.1 0 0 0z",
+              "fillRule": "evenodd",
+              "viewBox": [
+                0,
+                0,
+                100,
+                100
+              ],
+              "fill": "$claude-brand",
+              "width": "fill_container",
+              "height": "fill_container"
+            }
+          ]
+        },
+        {
+          "type": "frame",
+          "id": "a17gB",
+          "name": "Top Band",
+          "reusable": true,
+          "width": 360,
+          "height": 38,
+          "padding": [
+            0,
+            24
+          ],
+          "justifyContent": "space_between",
+          "alignItems": "center",
+          "children": [
+            {
+              "type": "frame",
+              "id": "m5OHwD",
+              "name": "Ring",
+              "width": 21,
+              "height": 21,
+              "justifyContent": "center",
+              "alignItems": "center",
+              "children": [
+                {
+                  "type": "ellipse",
+                  "id": "ESqXb",
+                  "layoutPosition": "absolute",
+                  "x": 0,
+                  "y": 0,
+                  "name": "Track",
+                  "innerRadius": 0.76,
+                  "fill": "#FFFFFF2E",
+                  "width": 21,
+                  "height": 21
+                },
+                {
+                  "type": "ellipse",
+                  "id": "GjXCI",
+                  "layoutPosition": "absolute",
+                  "x": 0,
+                  "y": 0,
+                  "name": "Arc",
+                  "innerRadius": 0.76,
+                  "startAngle": 90,
+                  "sweepAngle": -284,
+                  "fill": "#FF9F0A",
+                  "width": 21,
+                  "height": 21
+                },
+                {
+                  "type": "text",
+                  "id": "epqDq",
+                  "name": "Value",
+                  "fill": "#FFFFFF",
+                  "content": "79",
+                  "fontFamily": "$font",
+                  "fontSize": 9,
+                  "fontWeight": "700"
+                }
+              ]
+            },
+            {
+              "type": "text",
+              "id": "XxSBT",
+              "name": "Clock",
+              "fill": "#FFFFFF",
+              "content": "06:44",
+              "fontFamily": "$font",
+              "fontSize": 14,
+              "fontWeight": "600"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "frame",
+      "id": "GRCJB",
+      "x": 0,
+      "y": 220,
+      "name": "任务完成提醒卡 排版方案",
+      "fill": "#161618",
+      "layout": "vertical",
+      "gap": 40,
+      "padding": 56,
+      "children": [
+        {
+          "type": "frame",
+          "id": "J14RVO",
+          "name": "Header",
+          "layout": "vertical",
+          "gap": 8,
+          "children": [
+            {
+              "type": "text",
+              "id": "oTIJp",
+              "name": "H1",
+              "fill": "#FFFFFF",
+              "content": "Agent 任务完成提醒卡 · 卡面重排",
+              "fontFamily": "$font",
+              "fontSize": 28,
+              "fontWeight": "700"
+            },
+            {
+              "type": "text",
+              "id": "oW9qY",
+              "name": "H2",
+              "fill": "#FFFFFF8C",
+              "content": "卡壳（刘海形状、呼吸光晕、出场动画）与天气预警卡共用，保持不动；只重排卡面。四张都用同一个较长的真实对话名压测。",
+              "fontFamily": "$font",
+              "fontSize": 14
+            }
+          ]
+        },
+        {
+          "type": "frame",
+          "id": "bE33s",
+          "name": "Row 1",
+          "gap": 48,
+          "children": [
+            {
+              "type": "frame",
+              "id": "USHM3",
+              "name": "Option 现状",
+              "width": 520,
+              "layout": "vertical",
+              "gap": 16,
+              "children": [
+                {
+                  "type": "frame",
+                  "id": "Ox3do",
+                  "name": "Head",
+                  "gap": 10,
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "JGmao",
+                      "name": "Tag",
+                      "fill": "#FFFFFF1F",
+                      "cornerRadius": 6,
+                      "padding": [
+                        3,
+                        9
+                      ],
+                      "children": [
+                        {
+                          "type": "text",
+                          "id": "kKRGf",
+                          "name": "Tag Label",
+                          "fill": "#FFFFFFB3",
+                          "content": "现状",
+                          "fontFamily": "$font",
+                          "fontSize": 12,
+                          "fontWeight": "700"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "text",
+                      "id": "N5fbzg",
+                      "name": "Title",
+                      "fill": "#FFFFFF",
+                      "content": "图标在侧 + 四层文字",
+                      "fontFamily": "$font",
+                      "fontSize": 17,
+                      "fontWeight": "600"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "LwWAL",
+                  "name": "Stage",
+                  "clip": true,
+                  "width": "fill_container",
+                  "height": 230,
+                  "fill": "$desk",
+                  "cornerRadius": 14,
+                  "layout": "vertical",
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "ow6RL",
+                      "name": "Card",
+                      "width": 360,
+                      "height": 156,
+                      "layout": "none",
+                      "children": [
+                        {
+                          "type": "path",
+                          "id": "r5gJ9R",
+                          "x": 0,
+                          "y": 0,
+                          "name": "Shell",
+                          "geometry": "M0 0q9 0 9 9l0 123q0 24 24 24l294 0q24 0 24-24l0-123q0-9 9-9z",
+                          "viewBox": [
+                            0,
+                            0,
+                            360,
+                            156
+                          ],
+                          "fill": "#000000",
+                          "width": 360,
+                          "height": 156,
+                          "stroke": "#FF8A0059",
+                          "strokeWidth": 0.5,
+                          "effect": [
+                            {
+                              "type": "shadow",
+                              "shadowType": "outer",
+                              "color": "#FF8A0091",
+                              "offset": {
+                                "x": 0,
+                                "y": 5
+                              },
+                              "blur": 46
+                            },
+                            {
+                              "type": "shadow",
+                              "shadowType": "outer",
+                              "color": "#FF8A004A",
+                              "offset": {
+                                "x": 0,
+                                "y": 10
+                              },
+                              "blur": 120
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "c1B4gj",
+                          "x": 0,
+                          "y": 38,
+                          "name": "Face",
+                          "width": 360,
+                          "gap": 14,
+                          "padding": [
+                            14,
+                            23
+                          ],
+                          "justifyContent": "center",
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "id": "dyoTI",
+                              "type": "ref",
+                              "ref": "KGQkn",
+                              "name": "Brand Icon",
+                              "width": 30,
+                              "height": 30
+                            },
+                            {
+                              "type": "frame",
+                              "id": "XXiH1",
+                              "name": "Text",
+                              "layout": "vertical",
+                              "gap": 4,
+                              "children": [
+                                {
+                                  "type": "frame",
+                                  "id": "jtzTq",
+                                  "name": "Pill",
+                                  "fill": "#FF8A0029",
+                                  "cornerRadius": 99,
+                                  "padding": [
+                                    3.5,
+                                    10
+                                  ],
+                                  "children": [
+                                    {
+                                      "type": "text",
+                                      "id": "XRzkq",
+                                      "name": "Pill Label",
+                                      "fill": "#FF8A00",
+                                      "content": "任务完成",
+                                      "fontFamily": "$font",
+                                      "fontSize": 11,
+                                      "fontWeight": "700"
+                                    }
+                                  ]
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "ArLhX",
+                                  "name": "Agent",
+                                  "fill": "#FFFFFF",
+                                  "content": "Claude Code",
+                                  "fontFamily": "$font",
+                                  "fontSize": 16,
+                                  "fontWeight": "600"
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "Z3Rf1V",
+                                  "name": "Conversation",
+                                  "fill": "#FFFFFFBF",
+                                  "content": "修复截图翻译框选单个词时改走查词模式",
+                                  "fontFamily": "$font",
+                                  "fontSize": 12,
+                                  "fontWeight": "500"
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "gT0BX",
+                                  "name": "Hint",
+                                  "fill": "#FFFFFF59",
+                                  "content": "点击回到 Ghostty",
+                                  "fontFamily": "$font",
+                                  "fontSize": 10.5
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "id": "B6u0T",
+                          "type": "ref",
+                          "ref": "a17gB",
+                          "name": "Top Band",
+                          "x": 0,
+                          "y": 0
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "OwpRb",
+                  "name": "Notes",
+                  "width": "fill_container",
+                  "layout": "vertical",
+                  "gap": 6,
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "bMCVv",
+                      "name": "Note",
+                      "fill": "#FFFFFFA6",
+                      "textGrowth": "fixed-width",
+                      "width": "fill_container",
+                      "content": "· 「Claude Code」字最大最亮，可图标已经说明是谁；真正要紧的「哪个对话完成了」反倒是 12pt 灰字",
+                      "lineHeight": 1.5,
+                      "fontFamily": "$font",
+                      "fontSize": 13
+                    },
+                    {
+                      "type": "text",
+                      "id": "JGJsM",
+                      "name": "Note",
+                      "fill": "#FFFFFFA6",
+                      "textGrowth": "fixed-width",
+                      "width": "fill_container",
+                      "content": "· 胶囊 + 三行字共四层，字号 11 / 16 / 12 / 10.5 来回跳，节奏乱",
+                      "lineHeight": 1.5,
+                      "fontFamily": "$font",
+                      "fontSize": 13
+                    },
+                    {
+                      "type": "text",
+                      "id": "YmvN6",
+                      "name": "Note",
+                      "fill": "#FFFFFFA6",
+                      "textGrowth": "fixed-width",
+                      "width": "fill_container",
+                      "content": "· 整块居中、块内却左对齐：对话名一长一短，整块就左右漂，和刘海的对称感对不上",
+                      "lineHeight": 1.5,
+                      "fontFamily": "$font",
+                      "fontSize": 13
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "ZMNzN",
+              "name": "Option A",
+              "width": 520,
+              "layout": "vertical",
+              "gap": 16,
+              "children": [
+                {
+                  "type": "frame",
+                  "id": "X3vdU",
+                  "name": "Head",
+                  "gap": 10,
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "BaIiP",
+                      "name": "Tag",
+                      "fill": "#FF8A0029",
+                      "cornerRadius": 6,
+                      "padding": [
+                        3,
+                        9
+                      ],
+                      "children": [
+                        {
+                          "type": "text",
+                          "id": "riW84",
+                          "name": "Tag Label",
+                          "fill": "#FF9F40",
+                          "content": "A",
+                          "fontFamily": "$font",
+                          "fontSize": 12,
+                          "fontWeight": "700"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "text",
+                      "id": "XFS40",
+                      "name": "Title",
+                      "fill": "#FFFFFF",
+                      "content": "居中对称（推荐）",
+                      "fontFamily": "$font",
+                      "fontSize": 17,
+                      "fontWeight": "600"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "nFBbV",
+                  "name": "Stage",
+                  "clip": true,
+                  "width": "fill_container",
+                  "height": 230,
+                  "fill": "$desk",
+                  "cornerRadius": 14,
+                  "layout": "vertical",
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "djHWU",
+                      "name": "Card",
+                      "width": 360,
+                      "height": 146,
+                      "layout": "none",
+                      "children": [
+                        {
+                          "type": "path",
+                          "id": "UvYUJ",
+                          "x": 0,
+                          "y": 0,
+                          "name": "Shell",
+                          "geometry": "M0 0q9 0 9 9l0 113q0 24 24 24l294 0q24 0 24-24l0-113q0-9 9-9z",
+                          "viewBox": [
+                            0,
+                            0,
+                            360,
+                            146
+                          ],
+                          "fill": "#000000",
+                          "width": 360,
+                          "height": 146,
+                          "stroke": "#FF8A0059",
+                          "strokeWidth": 0.5,
+                          "effect": [
+                            {
+                              "type": "shadow",
+                              "shadowType": "outer",
+                              "color": "#FF8A0091",
+                              "offset": {
+                                "x": 0,
+                                "y": 5
+                              },
+                              "blur": 46
+                            },
+                            {
+                              "type": "shadow",
+                              "shadowType": "outer",
+                              "color": "#FF8A004A",
+                              "offset": {
+                                "x": 0,
+                                "y": 10
+                              },
+                              "blur": 120
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "DWzwE",
+                          "x": 0,
+                          "y": 38,
+                          "name": "Face",
+                          "width": 360,
+                          "layout": "vertical",
+                          "gap": 9,
+                          "padding": [
+                            14,
+                            23
+                          ],
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "I0qXm6",
+                              "name": "Icon Wrap",
+                              "width": 28,
+                              "height": 28,
+                              "layout": "none",
+                              "children": [
+                                {
+                                  "id": "QuPGX",
+                                  "type": "ref",
+                                  "ref": "KGQkn",
+                                  "name": "Brand Icon",
+                                  "width": 28,
+                                  "height": 28,
+                                  "x": 0,
+                                  "y": 0
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "Y2YXAo",
+                                  "x": 18,
+                                  "y": 18,
+                                  "name": "Done Badge",
+                                  "width": 13,
+                                  "height": 13,
+                                  "fill": "#FF8A00",
+                                  "cornerRadius": 99,
+                                  "stroke": "#000000",
+                                  "strokeWidth": 2,
+                                  "strokeAlignment": "outer",
+                                  "justifyContent": "center",
+                                  "alignItems": "center",
+                                  "children": [
+                                    {
+                                      "type": "icon",
+                                      "id": "Ay6OU",
+                                      "name": "Check",
+                                      "width": 9,
+                                      "height": 9,
+                                      "icon": "check",
+                                      "library": "lucide",
+                                      "fill": "#000000"
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "dwvC3",
+                              "name": "Text",
+                              "layout": "vertical",
+                              "gap": 4,
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "Lon8o",
+                                  "name": "Conversation",
+                                  "fill": "#FFFFFF",
+                                  "content": "修复截图翻译框选单个词时改走查词模式",
+                                  "fontFamily": "$font",
+                                  "fontSize": 15,
+                                  "fontWeight": "600"
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "ByE66",
+                                  "name": "Meta",
+                                  "fill": "#FFFFFF73",
+                                  "content": "Claude Code 已完成 · 点击回到 Ghostty",
+                                  "fontFamily": "$font",
+                                  "fontSize": 11.5
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "id": "SwkXM",
+                          "type": "ref",
+                          "ref": "a17gB",
+                          "name": "Top Band",
+                          "x": 0,
+                          "y": 0
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "M8ysI",
+                  "name": "Notes",
+                  "width": "fill_container",
+                  "layout": "vertical",
+                  "gap": 6,
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "enrkd",
+                      "name": "Note",
+                      "fill": "#FFFFFFA6",
+                      "textGrowth": "fixed-width",
+                      "width": "fill_container",
+                      "content": "· 与刘海、天气预警卡同一套对称语言；对话名长短都稳稳居中",
+                      "lineHeight": 1.5,
+                      "fontFamily": "$font",
+                      "fontSize": 13
+                    },
+                    {
+                      "type": "text",
+                      "id": "w3vXS",
+                      "name": "Note",
+                      "fill": "#FFFFFFA6",
+                      "textGrowth": "fixed-width",
+                      "width": "fill_container",
+                      "content": "· 只留三层：图标 → 对话名 → 一行说明。「任务完成」胶囊改成图标右下角的小勾",
+                      "lineHeight": 1.5,
+                      "fontFamily": "$font",
+                      "fontSize": 13
+                    },
+                    {
+                      "type": "text",
+                      "id": "kAZM4",
+                      "name": "Note",
+                      "fill": "#FFFFFFA6",
+                      "textGrowth": "fixed-width",
+                      "width": "fill_container",
+                      "content": "· 对话名升为主角（15pt 白），Claude Code / 宿主 App 退到说明行",
+                      "lineHeight": 1.5,
+                      "fontFamily": "$font",
+                      "fontSize": 13
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "frame",
+          "id": "a0D0Yl",
+          "name": "Row 2",
+          "gap": 48,
+          "children": [
+            {
+              "type": "frame",
+              "id": "E3xPkY",
+              "name": "Option B",
+              "width": 520,
+              "layout": "vertical",
+              "gap": 16,
+              "children": [
+                {
+                  "type": "frame",
+                  "id": "HNB6n",
+                  "name": "Head",
+                  "gap": 10,
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "lvXFN",
+                      "name": "Tag",
+                      "fill": "#FF8A0029",
+                      "cornerRadius": 6,
+                      "padding": [
+                        3,
+                        9
+                      ],
+                      "children": [
+                        {
+                          "type": "text",
+                          "id": "KUXIw",
+                          "name": "Tag Label",
+                          "fill": "#FF9F40",
+                          "content": "B",
+                          "fontFamily": "$font",
+                          "fontSize": 12,
+                          "fontWeight": "700"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "text",
+                      "id": "ZjvDT",
+                      "name": "Title",
+                      "fill": "#FFFFFF",
+                      "content": "通知横条",
+                      "fontFamily": "$font",
+                      "fontSize": 17,
+                      "fontWeight": "600"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "B1sPc",
+                  "name": "Stage",
+                  "clip": true,
+                  "width": "fill_container",
+                  "height": 230,
+                  "fill": "$desk",
+                  "cornerRadius": 14,
+                  "layout": "vertical",
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "NlBYn",
+                      "name": "Card",
+                      "width": 360,
+                      "height": 110,
+                      "layout": "none",
+                      "children": [
+                        {
+                          "type": "path",
+                          "id": "EJALC",
+                          "x": 0,
+                          "y": 0,
+                          "name": "Shell",
+                          "geometry": "M0 0q9 0 9 9l0 77q0 24 24 24l294 0q24 0 24-24l0-77q0-9 9-9z",
+                          "viewBox": [
+                            0,
+                            0,
+                            360,
+                            110
+                          ],
+                          "fill": "#000000",
+                          "width": 360,
+                          "height": 110,
+                          "stroke": "#FF8A0059",
+                          "strokeWidth": 0.5,
+                          "effect": [
+                            {
+                              "type": "shadow",
+                              "shadowType": "outer",
+                              "color": "#FF8A0091",
+                              "offset": {
+                                "x": 0,
+                                "y": 5
+                              },
+                              "blur": 46
+                            },
+                            {
+                              "type": "shadow",
+                              "shadowType": "outer",
+                              "color": "#FF8A004A",
+                              "offset": {
+                                "x": 0,
+                                "y": 10
+                              },
+                              "blur": 120
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "T7C1g",
+                          "x": 0,
+                          "y": 38,
+                          "name": "Face",
+                          "width": 360,
+                          "gap": 12,
+                          "padding": [
+                            14,
+                            23
+                          ],
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "ZHHQI",
+                              "name": "Icon Tile",
+                              "width": 44,
+                              "height": 44,
+                              "fill": "#D9775726",
+                              "cornerRadius": 10,
+                              "justifyContent": "center",
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "id": "k0Lwi",
+                                  "type": "ref",
+                                  "ref": "KGQkn",
+                                  "name": "Brand Icon",
+                                  "width": 24,
+                                  "height": 24
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "FOD8F",
+                              "name": "Text",
+                              "width": "fill_container",
+                              "layout": "vertical",
+                              "gap": 3,
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "hAGve",
+                                  "name": "Conversation",
+                                  "fill": "#FFFFFF",
+                                  "textGrowth": "fixed-width",
+                                  "width": "fill_container",
+                                  "content": "修复截图翻译框选单个词时…",
+                                  "fontFamily": "$font",
+                                  "fontSize": 14.5,
+                                  "fontWeight": "600"
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "G2tKd",
+                                  "name": "Meta",
+                                  "fill": "#FFFFFF73",
+                                  "textGrowth": "fixed-width",
+                                  "width": "fill_container",
+                                  "content": "Claude Code 已完成 · Ghostty",
+                                  "fontFamily": "$font",
+                                  "fontSize": 11.5
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "NILPB",
+                              "name": "Go Button",
+                              "width": 28,
+                              "height": 28,
+                              "fill": "#FFFFFF1A",
+                              "cornerRadius": 99,
+                              "justifyContent": "center",
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "icon",
+                                  "id": "ESDt7",
+                                  "name": "Arrow",
+                                  "width": 14,
+                                  "height": 14,
+                                  "icon": "arrow-up-right",
+                                  "library": "lucide",
+                                  "fill": "#FFFFFFCC"
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "id": "flnaj",
+                          "type": "ref",
+                          "ref": "a17gB",
+                          "name": "Top Band",
+                          "x": 0,
+                          "y": 0
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "jkXbD",
+                  "name": "Notes",
+                  "width": "fill_container",
+                  "layout": "vertical",
+                  "gap": 6,
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "I4cVkp",
+                      "name": "Note",
+                      "fill": "#FFFFFFA6",
+                      "textGrowth": "fixed-width",
+                      "width": "fill_container",
+                      "content": "· 最紧凑：伸出高度最小，像系统通知，挡屏最少",
+                      "lineHeight": 1.5,
+                      "fontFamily": "$font",
+                      "fontSize": 13
+                    },
+                    {
+                      "type": "text",
+                      "id": "xo1FS",
+                      "name": "Note",
+                      "fill": "#FFFFFFA6",
+                      "textGrowth": "fixed-width",
+                      "width": "fill_container",
+                      "content": "· 图标底块圆角 10 = 卡壳底角 24 − 留白 14，与卡角同心",
+                      "lineHeight": 1.5,
+                      "fontFamily": "$font",
+                      "fontSize": 13
+                    },
+                    {
+                      "type": "text",
+                      "id": "v9yaQ",
+                      "name": "Note",
+                      "fill": "#FFFFFFA6",
+                      "textGrowth": "fixed-width",
+                      "width": "fill_container",
+                      "content": "· 代价：左重右轻、不对称；对话名一长就得截断",
+                      "lineHeight": 1.5,
+                      "fontFamily": "$font",
+                      "fontSize": 13
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "Jnopc",
+              "name": "Option C",
+              "width": 520,
+              "layout": "vertical",
+              "gap": 16,
+              "children": [
+                {
+                  "type": "frame",
+                  "id": "L4AsN",
+                  "name": "Head",
+                  "gap": 10,
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "wlTQh",
+                      "name": "Tag",
+                      "fill": "#FF8A0029",
+                      "cornerRadius": 6,
+                      "padding": [
+                        3,
+                        9
+                      ],
+                      "children": [
+                        {
+                          "type": "text",
+                          "id": "gJDzG",
+                          "name": "Tag Label",
+                          "fill": "#FF9F40",
+                          "content": "C",
+                          "fontFamily": "$font",
+                          "fontSize": 12,
+                          "fontWeight": "700"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "text",
+                      "id": "dyVPT",
+                      "name": "Title",
+                      "fill": "#FFFFFF",
+                      "content": "标题优先",
+                      "fontFamily": "$font",
+                      "fontSize": 17,
+                      "fontWeight": "600"
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "Kg6Nh",
+                  "name": "Stage",
+                  "clip": true,
+                  "width": "fill_container",
+                  "height": 230,
+                  "fill": "$desk",
+                  "cornerRadius": 14,
+                  "layout": "vertical",
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "d2R1M",
+                      "name": "Card",
+                      "width": 360,
+                      "height": 137,
+                      "layout": "none",
+                      "children": [
+                        {
+                          "type": "path",
+                          "id": "X53xA",
+                          "x": 0,
+                          "y": 0,
+                          "name": "Shell",
+                          "geometry": "M0 0q9 0 9 9l0 104q0 24 24 24l294 0q24 0 24-24l0-104q0-9 9-9z",
+                          "viewBox": [
+                            0,
+                            0,
+                            360,
+                            137
+                          ],
+                          "fill": "#000000",
+                          "width": 360,
+                          "height": 137,
+                          "stroke": "#FF8A0059",
+                          "strokeWidth": 0.5,
+                          "effect": [
+                            {
+                              "type": "shadow",
+                              "shadowType": "outer",
+                              "color": "#FF8A0091",
+                              "offset": {
+                                "x": 0,
+                                "y": 5
+                              },
+                              "blur": 46
+                            },
+                            {
+                              "type": "shadow",
+                              "shadowType": "outer",
+                              "color": "#FF8A004A",
+                              "offset": {
+                                "x": 0,
+                                "y": 10
+                              },
+                              "blur": 120
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "YXpTG",
+                          "x": 0,
+                          "y": 38,
+                          "name": "Face",
+                          "width": 360,
+                          "layout": "vertical",
+                          "gap": 8,
+                          "padding": [
+                            14,
+                            23
+                          ],
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "D24dnU",
+                              "name": "Header Row",
+                              "width": "fill_container",
+                              "justifyContent": "space_between",
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "frame",
+                                  "id": "V94cr",
+                                  "name": "Who",
+                                  "gap": 7,
+                                  "alignItems": "center",
+                                  "children": [
+                                    {
+                                      "id": "Hplih",
+                                      "type": "ref",
+                                      "ref": "KGQkn",
+                                      "name": "Brand Icon",
+                                      "width": 16,
+                                      "height": 16
+                                    },
+                                    {
+                                      "type": "text",
+                                      "id": "OtiZ0",
+                                      "name": "Agent",
+                                      "fill": "#FFFFFF99",
+                                      "content": "Claude Code",
+                                      "fontFamily": "$font",
+                                      "fontSize": 12,
+                                      "fontWeight": "600"
+                                    }
+                                  ]
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "cbpjA",
+                                  "name": "Status",
+                                  "gap": 4,
+                                  "alignItems": "center",
+                                  "children": [
+                                    {
+                                      "type": "icon",
+                                      "id": "t7k4G",
+                                      "name": "Check",
+                                      "width": 13,
+                                      "height": 13,
+                                      "icon": "check",
+                                      "library": "lucide",
+                                      "fill": "#FF8A00"
+                                    },
+                                    {
+                                      "type": "text",
+                                      "id": "MGcuo",
+                                      "name": "Status Label",
+                                      "fill": "#FF8A00",
+                                      "content": "任务完成",
+                                      "fontFamily": "$font",
+                                      "fontSize": 12,
+                                      "fontWeight": "600"
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "text",
+                              "id": "oquI3",
+                              "name": "Conversation",
+                              "fill": "#FFFFFF",
+                              "textGrowth": "fixed-width",
+                              "width": "fill_container",
+                              "content": "修复截图翻译框选单个词时改走查词模式",
+                              "lineHeight": 1.35,
+                              "fontFamily": "$font",
+                              "fontSize": 16,
+                              "fontWeight": "600"
+                            },
+                            {
+                              "type": "text",
+                              "id": "cKtj8",
+                              "name": "Hint",
+                              "fill": "#FFFFFF59",
+                              "content": "点击回到 Ghostty",
+                              "fontFamily": "$font",
+                              "fontSize": 11
+                            }
+                          ]
+                        },
+                        {
+                          "id": "w5k5Y",
+                          "type": "ref",
+                          "ref": "a17gB",
+                          "name": "Top Band",
+                          "x": 0,
+                          "y": 0
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "yNp5q",
+                  "name": "Notes",
+                  "width": "fill_container",
+                  "layout": "vertical",
+                  "gap": 6,
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "p9WzRC",
+                      "name": "Note",
+                      "fill": "#FFFFFFA6",
+                      "textGrowth": "fixed-width",
+                      "width": "fill_container",
+                      "content": "· 顶行交代「谁 · 什么状态」，主体全部留给对话名，长名可折两行",
+                      "lineHeight": 1.5,
+                      "fontFamily": "$font",
+                      "fontSize": 13
+                    },
+                    {
+                      "type": "text",
+                      "id": "efiD8",
+                      "name": "Note",
+                      "fill": "#FFFFFFA6",
+                      "textGrowth": "fixed-width",
+                      "width": "fill_container",
+                      "content": "· 顶行左缘与上方额度环对齐，右缘与时钟对齐",
+                      "lineHeight": 1.5,
+                      "fontFamily": "$font",
+                      "fontSize": 13
+                    },
+                    {
+                      "type": "text",
+                      "id": "rE5AJ",
+                      "name": "Note",
+                      "fill": "#FFFFFFA6",
+                      "textGrowth": "fixed-width",
+                      "width": "fill_container",
+                      "content": "· 信息最全、最好读；代价是卡最高",
+                      "lineHeight": 1.5,
+                      "fontFamily": "$font",
+                      "fontSize": 13
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "variables": {
+    "font": {
+      "type": "string",
+      "value": "Noto Sans SC"
+    },
+    "claude-brand": {
+      "type": "color",
+      "value": "#D97757"
+    },
+    "claude-glow": {
+      "type": "color",
+      "value": "#FF8A00"
+    },
+    "codex-brand": {
+      "type": "color",
+      "value": "#64D2FF"
+    },
+    "codex-glow": {
+      "type": "color",
+      "value": "#0A84FF"
+    },
+    "desk": {
+      "type": "color",
+      "value": "#3A3A3C"
+    },
+    "shell": {
+      "type": "color",
+      "value": "#000000"
+    }
+  },
+  "fileToken": "ff586011-7c9b-49d4-9e58-b7ad8fdf6638"
+}

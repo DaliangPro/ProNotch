@@ -77,35 +77,46 @@ struct AgentCompletionCardView: View {
         }
     }
 
-    /// 图标在侧、文字一整块，与它垂直居中。
-    /// 项目名单独一行且提亮——同时开着几个项目时，最要紧的是「哪个项目完成了」
+    /// 通知横条（大梁老师 2026-10-24 在三版画稿里选定，见 docs/design/2026-10-24-任务完成提醒卡.pen）：
+    /// 左图标底块、中间两行字、右跳转箭头。对话名当主角——同时开着几个对话时，
+    /// 最要紧的是「哪个完成了」；是哪家看图标就知道，退到第二行。
+    ///
+    /// 底块高 44 正好撑满卡面（上下各留 `inset`），圆角取 `innerRadius`，
+    /// 于是它左下角与卡壳底角同心。卡高 `NotchGrownCardSize.agent` 按此算，改尺寸要两边一起动
     private func face(_ n: AgentCompletionNotice) -> some View {
-        let tint = n.tintHex.map { Color(hex: $0) } ?? n.source.tint
-        return HStack(spacing: 14) {
-            BrandIcon(polys: n.source.polys)
-                .foregroundColor(n.source.tint)
-                .frame(width: 30, height: 30)
-            VStack(alignment: .leading, spacing: 4) {
-                Text("任务完成")
-                    .font(.system(size: 11, weight: .bold))
-                    .foregroundColor(tint)
-                    .padding(.horizontal, 10).padding(.vertical, 3.5)
-                    .background(Capsule().fill(tint.opacity(0.16)))
-                Text(n.source.displayName)
-                    .font(.system(size: 16, weight: .semibold))
+        HStack(spacing: 12) {
+            RoundedRectangle(cornerRadius: NotchGrownCardMetrics.innerRadius)
+                .fill(n.source.tint.opacity(0.15))
+                .frame(width: 44, height: 44)
+                .overlay(
+                    BrandIcon(polys: n.source.polys)
+                        .foregroundColor(n.source.tint)
+                        .frame(width: 24, height: 24))
+            VStack(alignment: .leading, spacing: 3) {
+                // 名字抓不到时（cwd 缺失、老脚本）标题退成通用文案，「已完成」挪上来，第二行不再重复
+                Text(n.project.isEmpty ? "任务已完成" : n.project)
+                    .font(.system(size: 14.5, weight: .semibold))
                     .foregroundColor(.white)
-                // 项目名抓不到时（cwd 缺失、老脚本）退一句通用文案，不留空行
-                Text(n.project.isEmpty ? "本轮任务已完成" : n.project)
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundColor(.white.opacity(0.75))
-                    .lineLimit(1)
-                Text("点击回到 \(hostAppName(n) ?? "对应窗口")")
-                    .font(.system(size: 10.5))
-                    .foregroundColor(.white.opacity(0.35))
+                Text(metaLine(n))
+                    .font(.system(size: 11.5))
+                    .foregroundColor(.white.opacity(0.45))
             }
+            .lineLimit(1)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            // 只是「点了会跳走」的示意，点击由整卡接
+            Image(systemName: "arrow.up.right")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundColor(.white.opacity(0.8))
+                .frame(width: 28, height: 28)
+                .background(Circle().fill(Color.white.opacity(0.1)))
         }
-        .frame(maxWidth: .infinity)
         .padding(.horizontal, NotchGrownCardMetrics.horizontalInset)
+    }
+
+    /// 第二行：「Claude Code 已完成 · Ghostty」。宿主查不到就只留前半句
+    private func metaLine(_ n: AgentCompletionNotice) -> String {
+        let who = n.project.isEmpty ? n.source.displayName : "\(n.source.displayName) 已完成"
+        return [who, hostAppName(n)].compactMap { $0 }.joined(separator: " · ")
     }
 
     /// 宿主 App 的显示名（Ghostty / Claude…）。与 `jump` 同一套候选顺序，

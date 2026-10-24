@@ -323,7 +323,7 @@ extension AppDelegate {
                 let picked = WeatherStore.previewAlerts.first { $0.label == label }
                 self.env.weather.preview((picked ?? WeatherStore.previewAlerts[0]).alert)
             }
-            // -notchCardScene <任务完成|任务完成无项目>：造一张任务完成卡再渲染（场景表见 cardScene）。
+            // -notchCardScene <任务完成|任务完成无项目|任务完成长名>：造一张任务完成卡再渲染（场景表见 cardScene）。
             // 这张卡只由 hook 回调触发，链路要在终端里真跑一次才走得到——
             // 而它正是要给大梁老师看观感的，必须有条不开终端就能拍到的路
             if let i = CommandLine.arguments.firstIndex(of: "-notchCardScene") {
@@ -481,6 +481,12 @@ extension AppDelegate {
             // 老脚本没带项目名、会话表里也查不到：项目那行退一句通用文案
             return AgentCompletionNotice(source: .codex, session: AgentCompletionNotice.previewSession,
                                          host: nil, project: "", tintHex: PrefDefault.glowCodexColor)
+        case "任务完成长名":
+            // 对话名常是首句提问，一行放不下：核对标题截断不挤掉右侧箭头
+            return AgentCompletionNotice(source: .claude, session: AgentCompletionNotice.previewSession,
+                                         host: "com.mitchellh.ghostty",
+                                         project: "修复截图翻译框选单个词时改走查词模式，并补上单元测试",
+                                         tintHex: PrefDefault.glowClaudeColor)
         default:
             // 宿主给真实 bundle id，卡底那行才拍得出「点击回到 Ghostty」
             return AgentCompletionNotice(source: .claude, session: AgentCompletionNotice.previewSession,

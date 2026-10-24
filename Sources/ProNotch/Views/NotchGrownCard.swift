@@ -123,7 +123,9 @@ enum NotchGrownCardMetrics {
 /// 视图画卡、视图模型算点击范围共用这一份——点击范围要和卡身严丝合缝，
 /// 各写一份数字迟早对不上
 enum NotchGrownCardSize {
-    static let agent = CGSize(width: 360, height: 132)
+    /// Agent 卡高 = 图标底块 44 + 上下留白各 `inset`（见 AgentCompletionCardView.face）。
+    /// 高于卡面实际高度，卡下面那截空白也会接点击
+    static let agent = CGSize(width: 360, height: 44 + 2 * NotchGrownCardMetrics.inset)
     static let weather = CGSize(width: 440, height: 180)
 }
 
