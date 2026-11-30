@@ -4,7 +4,7 @@ import XCTest
 /// 检索规划与多查询合并。
 ///
 /// 由来（2026-07-29 大梁老师反馈「联网搜索没跟回答融合」）：原先一个问题只搜一条查询词。
-/// Tavily 官方对复杂问题的建议是拆成子查询分别发
+/// 复杂问题拆成子查询分别发，比塞进一条查询词召回好
 ///（"Break complex queries into sub-queries. Send separate focused requests"），
 /// 于是改写器升级成规划器。而规划器的输出是模型生成的 JSON——不可能百分百可靠，
 /// 所以这里重点钉「解析不出来时必须安全退回」，而不是只测顺利路径。
@@ -55,11 +55,10 @@ final class SearchPlanTests: XCTestCase {
 
     func test标准JSON解析() {
         let plan = ChatStore.parsePlan(
-            #"{"queries":["DeepSeek V4 发布","DeepSeek V4 定价"],"time_range":"week","news":true}"#,
+            #"{"queries":["DeepSeek V4 发布","DeepSeek V4 定价"],"time_range":"week"}"#,
             fallback: "原问题")
         XCTAssertEqual(plan.queries, ["DeepSeek V4 发布", "DeepSeek V4 定价"])
         XCTAssertEqual(plan.timeRange, "week")
-        XCTAssertTrue(plan.news)
     }
 
     /// 模型爱裹 ```json 围栏，也爱在前后加一句解释。都得能剥出来
@@ -67,14 +66,13 @@ final class SearchPlanTests: XCTestCase {
         let raw = """
         好的，我来规划：
         ```json
-        {"queries":["苹果 M5 芯片"],"time_range":null,"news":false}
+        {"queries":["苹果 M5 芯片"],"time_range":null}
         ```
         以上是我的规划。
         """
         let plan = ChatStore.parsePlan(raw, fallback: "原问题")
         XCTAssertEqual(plan.queries, ["苹果 M5 芯片"])
         XCTAssertNil(plan.timeRange)
-        XCTAssertFalse(plan.news)
     }
 
     /// 核心安全网：解析不出来一律退回「拿原问题搜一次」。
@@ -84,8 +82,7 @@ final class SearchPlanTests: XCTestCase {
             let plan = ChatStore.parsePlan(raw, fallback: "原问题")
             XCTAssertEqual(plan.queries, ["原问题"], "「\(raw)」应退回原问题")
             XCTAssertNil(plan.timeRange)
-            XCTAssertFalse(plan.news)
-        }
+            }
     }
 
     /// JSON 合法但 queries 空 / 全是空串 → 同样退回，不能拿空查询去搜
@@ -101,7 +98,7 @@ final class SearchPlanTests: XCTestCase {
                        WebSearch.maxQueries)
     }
 
-    /// 过长的「查询词」多半是模型把整句问题抄了过来——Tavily 明确要求查询要短、
+    /// 过长的「查询词」多半是模型把整句问题抄了过来——DeepSeek 查询词上限 128 字、
     /// 是关键词而非长句，抄整句会显著拉低相关度，所以剔掉
     func test过长的查询被剔除() {
         let long = String(repeating: "词", count: 100)
@@ -110,7 +107,7 @@ final class SearchPlanTests: XCTestCase {
         XCTAssertEqual(plan.queries, ["正常查询"])
     }
 
-    /// 时效只认 Tavily 白名单里的四个值。传别的上去会被接口拒掉，
+    /// 时效只认白名单里的四个值（翻成 after: 日期）。别的值无从换算，
     /// 整轮搜索就白搭了——宁可不限时间
     func test时效范围只认白名单() {
         for good in ["day", "week", "month", "year"] {
@@ -178,18 +175,18 @@ final class SearchPlanTests: XCTestCase {
 
     // MARK: - 补抓正文
 
-    /// Tavily 自带 raw_content，不能再抓一遍把它覆盖掉——既白等一次网络，
+    /// DeepSeek 自带 content，不能再抓一遍把它覆盖掉——既白等一次网络，
     /// 又可能抓得比它给的更差
     func test已有正文的条目不会被重抓覆盖() async {
         // .invalid 是 RFC 2606 保留的顶级域，DNS 一定解析不出来，
         // 抓取会在地址校验那一步就快速失败，不会真的等满 8 秒超时
         var results = [
             SearchResult(title: "t1", url: "https://nowhere.invalid/a",
-                         highlights: "片段", body: "Tavily 给的整页正文"),
+                         highlights: "片段", body: "接口给的整页正文"),
             SearchResult(title: "t2", url: "https://nowhere.invalid/b", highlights: "片段"),
         ]
         await WebSearch.fillBodies(&results)
-        XCTAssertEqual(results[0].body, "Tavily 给的整页正文", "自带的正文被覆盖了")
+        XCTAssertEqual(results[0].body, "接口给的整页正文", "自带的正文被覆盖了")
         XCTAssertTrue(results[1].body.isEmpty, "抓不到就保持空，由相关片段兜底")
     }
 

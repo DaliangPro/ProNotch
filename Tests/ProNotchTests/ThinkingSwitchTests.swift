@@ -115,7 +115,7 @@ final class ThinkingSwitchTests: XCTestCase {
     func test闪问请求体_只在关闭时带thinking() {
         let config = ChatRequestConfig(providerID: UUID(), baseURL: "https://x.com/v1",
                                        apiKey: "k", model: "m",
-                                       searchEngine: .duckduckgo, searchKey: "", thinking: false)
+                                       searchKey: "", thinking: false)
         let msgs = [["role": "user", "content": "你好"]]
         let on = ChatStore.requestBody(msgs, config: config, stream: true, disableThinking: false)
         XCTAssertNil(on["thinking"])

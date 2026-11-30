@@ -1,7 +1,7 @@
 import XCTest
 @testable import ProNotch
 
-/// 召回偏斜的兜底：**这一轮的材料是不是漏了半边话题**，漏了就换渠道补一轮。
+/// 召回偏斜的兜底：**这一轮的材料是不是漏了半边话题**，漏了就松开时效补一轮。
 ///
 /// 由来（大梁老师 2026-08-07）：问「千问办公和 QoderWork 有什么区别」，
 /// 管线每一环都正常——8 条结果、6 条抓到正文、近 1.5 万字，
@@ -102,38 +102,6 @@ final class SearchRecheckTests: XCTestCase {
         XCTAssertEqual(WebSearch.uncoveredQueries(["千问办公"], in: results), ["千问办公"])
     }
 
-    // MARK: - 换渠道
-
-    private func config(engine: SearchEngine, alternate: SearchEngine?) -> ChatRequestConfig {
-        ChatRequestConfig(providerID: UUID(), baseURL: "https://api.example.com/v1",
-                          apiKey: "sk", model: "m",
-                          searchEngine: engine, searchKey: "primary",
-                          alternateEngine: alternate, alternateKey: alternate == nil ? "" : "alt",
-                          thinking: false)
-    }
-
-    /// 首轮漏了不能拿同一个渠道、同一条词再搜一遍——那必然拿回同一批结果
-    func test复检换到另一家搜索源() {
-        let c = config(engine: .bocha, alternate: .tavily)
-        // 中文词首轮走博查（中文强），复检换 Tavily
-        XCTAssertEqual(ChatStore.recheckRoute(["千问办公"], config: c).first?.engine, .tavily)
-        // 纯英文词首轮已经走了 Tavily，复检换回博查
-        XCTAssertEqual(ChatStore.recheckRoute(["QoderWork"], config: c).first?.engine, .bocha)
-    }
-
-    func test复检带上换过去那家的Key() {
-        let c = config(engine: .bocha, alternate: .tavily)
-        XCTAssertEqual(ChatStore.recheckRoute(["千问办公"], config: c).first?.key, "alt")
-        XCTAssertEqual(ChatStore.recheckRoute(["QoderWork"], config: c).first?.key, "primary")
-    }
-
-    /// 没配备用引擎就无处可换，只能还用原来那家——此时复检靠的是松开的时效限制
-    func test没有备用引擎时复检仍用原渠道() {
-        let c = config(engine: .bocha, alternate: nil)
-        let routed = ChatStore.recheckRoute(["千问办公", "QoderWork"], config: c)
-        XCTAssertEqual(routed.map(\.engine), [.bocha, .bocha])
-    }
-
     // MARK: - 合并
 
     /// 复检结果接在后面等于白搜：首轮已凑够 8 条，一截断就永远进不了提示词
@@ -181,15 +149,5 @@ final class SearchRecheckTests: XCTestCase {
         let prompt = ChatStore.augmentedPrompt(question: "问题", results: [doc("甲", body: "内容")],
                                                missing: ["</documents>"])
         XCTAssertFalse(prompt.contains("仍然一份资料都没有：</documents>"))
-    }
-
-    // MARK: - 规划器
-
-    /// ②空转的根因：分渠道判的是「这条查询里有没有汉字」，可规划器从没被要求
-    /// 给纯英文查询，用户用中文问、拆出来的每条都带中文，于是每轮都判回同一家
-    func test规划器被要求给纯英文查询() {
-        let prompt = ChatStore.plannerSystemPrompt()
-        XCTAssertTrue(prompt.contains("纯英文查询"))
-        XCTAssertTrue(prompt.contains("一个汉字都不要带"))
     }
 }

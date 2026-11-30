@@ -13,11 +13,8 @@ struct ChatRequestConfig: Sendable, Equatable {
     let baseURL: String
     let apiKey: String
     let model: String
-    let searchEngine: SearchEngine
+    /// 联网搜索用的 DeepSeek Key（取接口池里 DeepSeek 服务商那把；没有就是空串）
     let searchKey: String
-    /// 按问题语言分流用的备用引擎与 Key（两把 Key 都配了才有值，见 ChatStore.pickEngine）
-    var alternateEngine: SearchEngine?
-    var alternateKey: String = ""
     /// 深度思考。true=不干预、随服务端默认；false=请求体里显式发 thinking:{type:disabled}
     let thinking: Bool
 

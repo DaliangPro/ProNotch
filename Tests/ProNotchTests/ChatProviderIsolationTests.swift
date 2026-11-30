@@ -168,6 +168,38 @@ final class ChatProviderIsolationTests: XCTestCase {
         }
     }
 
+    // MARK: - 联网搜索借 DeepSeek 服务商的 Key
+
+    /// 搜索与模型同账号同 Key：当前套不是 DeepSeek 时，也得借到池里 DeepSeek 那套的 Key
+    func test搜索Key取DeepSeek那套_不管当前用哪套() async {
+        let ds = UUID()
+        let list = [
+            APIProvider(id: idA, name: "A", baseURL: "https://a.example.com/v1",
+                        model: "model-a", keychainAccount: "kcA"),
+            APIProvider(id: ds, name: "DeepSeek", baseURL: "https://api.deepseek.com",
+                        model: "deepseek-flash", keychainAccount: "kcDS"),
+        ]
+        defaults.set(try! JSONEncoder().encode(list), forKey: "chatProviders")
+        defaults.set(idA.uuidString, forKey: "chatCurrentProviderID")
+        keychain.seed("key-A", account: "kcA")
+        keychain.seed("key-DS", account: "kcDS")
+        let store = makeStore()
+        await waitUntil("DeepSeek 的 Key 回填完成") { store.searchKey == "key-DS" }
+        XCTAssertEqual(store.currentRequestConfig().searchKey, "key-DS",
+                       "当前用 A 聊天，搜索也只能带 DeepSeek 的 Key，绝不能带 A 的")
+
+        store.activateProvider(ds)
+        await waitUntil("切到 DeepSeek 后 Key 就位") { store.apiKey == "key-DS" }
+        XCTAssertEqual(store.searchKey, "key-DS")
+    }
+
+    func test池里没有DeepSeek时搜索Key为空() async {
+        seedProviders(current: idA)
+        let store = makeStore()
+        await waitUntil("A 的 Key 回填完成") { store.apiKey == "key-A" }
+        XCTAssertEqual(store.searchKey, "", "别家的 Key 发给 DeepSeek 等于跨服务商泄露")
+    }
+
     // MARK: - Key 回填
 
     func test切换中途的Key回填_不写入新Provider() async {
@@ -264,9 +296,8 @@ final class ChatProviderIsolationTests: XCTestCase {
 
     func test发送中途切走_流式请求仍用发起时那套配置() async {
         seedProviders(current: idA)
-        // Brave + 空 Key：搜索会在本地直接抛错，不触网，但保留"搜索阶段"这段耗时
+        // 池里没有 DeepSeek 服务商＝搜索 Key 为空：搜索会在本地直接抛错，不触网，但保留"搜索阶段"这段耗时
         defaults.set(true, forKey: "chatWebSearchEnabled")
-        defaults.set(SearchEngine.brave.rawValue, forKey: "chatSearchEngine")
         let store = makeStore()
         await waitUntil("A 的 Key 回填完成") { store.apiKey == "key-A" }
 
@@ -293,7 +324,7 @@ final class ChatProviderIsolationTests: XCTestCase {
     func test端点规范化() throws {
         let config = ChatRequestConfig(providerID: UUID(), baseURL: "https://x.com/v1/",
                                        apiKey: "k", model: "m",
-                                       searchEngine: .duckduckgo, searchKey: "", thinking: true)
+                                       searchKey: "", thinking: true)
         XCTAssertEqual(try config.chatCompletionsURL().absoluteString,
                        "https://x.com/v1/chat/completions")
         XCTAssertEqual(try ChatRequestConfig.modelsURL(baseURL: "https://x.com/v1/chat/completions")

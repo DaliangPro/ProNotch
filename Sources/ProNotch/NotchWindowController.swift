@@ -104,22 +104,15 @@ final class NotchWindowController {
 
     /// 调试用：执行一次联网搜索（不调用大模型），验证搜索链路
     func debugTestSearch() {
-        let engine = SearchEngine(rawValue: env.chat.searchEngine) ?? .duckduckgo
-        let key: String
-        switch engine {
-        case .tavily:     key = env.chat.tavilyKey
-        case .brave:      key = env.chat.braveKey
-        case .bocha:      key = env.chat.bochaKey
-        case .duckduckgo: key = ""
-        }
+        let key = env.chat.searchKey
         Task { @MainActor in
             do {
                 var results = try await WebSearch.search(
-                    query: "MacBook 刘海 notch 应用", engine: engine, key: key)
+                    query: "MacBook 刘海 notch 应用", key: key)
                 // 正文改成合并去重后统一抓（2026-08-07），`search` 自己不再抓了，
                 // 这条调试路径要量正文就得自己补上这一步
                 await WebSearch.fillBodies(&results)
-                // 相关片段与正文分开报：片段为 0 说明该引擎没给相关块，
+                // 相关片段与正文分开报：片段为 0 说明接口没给摘要，
                 // 正文为 0 说明抓取全失败——两种毛病的处置完全不同
                 let excerpts = results.reduce(0) { $0 + $1.highlights.count }
                 let bodies = results.reduce(0) { $0 + $1.body.count }
