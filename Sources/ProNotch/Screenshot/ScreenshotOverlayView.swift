@@ -2999,21 +2999,13 @@ final class ScreenshotOverlayView: NSView, NSTextViewDelegate {
         }
     }
 
-    private static func recognize(_ image: CGImage) -> String {
-        let request = VNRecognizeTextRequest()
-        request.recognitionLevel = .accurate
-        // 自动语言检测：日/韩/俄等非中英文字也能识别（翻译日文截图的前提）；语言表仅作偏好提示
-        request.automaticallyDetectsLanguage = true
-        request.recognitionLanguages = ["zh-Hans", "en-US", "ja-JP", "ko-KR"]
-        request.usesLanguageCorrection = true
-        try? VNImageRequestHandler(cgImage: image, options: [:]).perform([request])
-        let obs = request.results ?? []
+    nonisolated private static func recognize(_ image: CGImage) -> String {
         // 按阅读顺序排：上方在前（y 大），同一行内左侧在前
-        let sorted = obs.sorted { a, b in
-            if abs(a.boundingBox.midY - b.boundingBox.midY) > 0.012 { return a.boundingBox.midY > b.boundingBox.midY }
-            return a.boundingBox.minX < b.boundingBox.minX
+        let sorted = ScreenshotOCR.lines(in: image).sorted { a, b in
+            if abs(a.box.midY - b.box.midY) > 0.012 { return a.box.midY > b.box.midY }
+            return a.box.minX < b.box.minX
         }
-        return sorted.compactMap { $0.topCandidates(1).first?.string }.joined(separator: "\n")
+        return sorted.map(\.text).joined(separator: "\n")
     }
 
     private func showOCRPanel(_ text: String) {
@@ -3097,7 +3089,10 @@ final class ScreenshotOverlayView: NSView, NSTextViewDelegate {
         translatePartial = nil
         translateNotice = nil
         Task {
-            let blocks = Self.recognizeBlocks(cropped)
+            // 识别必须放后台：这个 Task 继承了视图的主线程隔离，原先识别就在主线程上同步跑——
+            // 缓存被清后的冷编译让主线程整整停了 34 秒（2026-12-10 日志：08:59:40 开始识别，
+            // 主线程到 09:00:14 才再出声），转圈不动、界面冻住，看着就是「翻译卡住了」
+            let blocks = await Task.detached(priority: .userInitiated) { Self.recognizeBlocks(cropped) }.value
             if blocks.isEmpty { await MainActor.run { self.translateFailed("未识别到文字") }; return }
             let targetCode = SystemTranslator.languageCode(for: lang)
             // 只抠出每块里「非目标语言」的片段送翻（中文页面就是抠英文/日文/韩文），中文原样保留、译文就地填回。
@@ -3273,19 +3268,9 @@ final class ScreenshotOverlayView: NSView, NSTextViewDelegate {
 
     private func removeHint() { hintView?.removeFromSuperview(); hintView = nil; hintLabel = nil }
 
-    private static func recognizeBlocks(_ image: CGImage) -> [(text: String, box: CGRect)] {
-        let request = VNRecognizeTextRequest()
-        request.recognitionLevel = .accurate
-        // 自动语言检测：日/韩/俄等非中英文字也能识别（翻译日文截图的前提）；语言表仅作偏好提示
-        request.automaticallyDetectsLanguage = true
-        request.recognitionLanguages = ["zh-Hans", "en-US", "ja-JP", "ko-KR"]
-        request.usesLanguageCorrection = true
-        try? VNImageRequestHandler(cgImage: image, options: [:]).perform([request])
-        let obs = request.results ?? []
-        return obs.compactMap { o in
-            guard let t = o.topCandidates(1).first?.string, !t.isEmpty else { return nil }
-            return (t, o.boundingBox)
-        }
+    /// 会阻塞（缓存被清后冷编译模型 17~35 秒），只能在后台调
+    nonisolated private static func recognizeBlocks(_ image: CGImage) -> [(text: String, box: CGRect)] {
+        ScreenshotOCR.lines(in: image).map { ($0.text, $0.box) }
     }
 
 
