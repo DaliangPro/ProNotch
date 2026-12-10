@@ -140,7 +140,10 @@ final class ScreenshotOverlayView: NSView, NSTextViewDelegate {
     private var translatedOverride: NSImage?   // 翻译后盖在选区上的译图（缓存，切换/导出复用）
     private var translatePartial: [String]?    // 渐进翻译累积（空串=该块未回，渲染跳过保留原文）
     private var showingOriginal = false        // 译图在手时，是否临时显示原文
-    private var translating = false            // 翻译请求进行中（翻译按钮呈「按下」高亮态）
+    private var translating = false {          // 翻译请求进行中（翻译按钮呈「按下」高亮态；选区上扫光带）
+        didSet { if translating != oldValue { updateTranslateScan() } }
+    }
+    private var scanView: TranslateScanView?   // 翻译中的扫描光带，只在 translating 期间存在
     private var translateNotice: String?       // 本轮的温和提醒（如模型不支持关深度思考），译完后顶替气泡
     private var hintView: NSView?              // 「翻译中…」/错误 提示气泡
     private var hintLabel: NSTextField?        // 气泡内文字（原位更新进度，不重建视图）
@@ -153,7 +156,11 @@ final class ScreenshotOverlayView: NSView, NSTextViewDelegate {
         didSet { if tool != oldValue { window?.invalidateCursorRects(for: self) } }   // 文字工具的光标随工具切换
     }
     private var selection: NSRect? {
-        didSet { if selection != oldValue { window?.invalidateCursorRects(for: self) } }
+        didSet {
+            guard selection != oldValue else { return }
+            window?.invalidateCursorRects(for: self)
+            if let sel = selection { scanView?.frame = sel }   // 翻译中挪了选区：光带跟着走
+        }
     }
     private var dragOrigin: NSPoint?
     /// 当前选中的比例档
@@ -3274,7 +3281,23 @@ final class ScreenshotOverlayView: NSView, NSTextViewDelegate {
     }
 
 
-    private func close() { windowShapes.close(); removeHint(); removeToolbar(); onClose() }
+    /// 翻译一开始就在选区上扫光带，出结果/失败（translating 落回 false）立刻摘掉。
+    /// 压在提示气泡下面，气泡始终看得清；系统开了「减少动态效果」就不扫，只留转圈
+    private func updateTranslateScan() {
+        scanView?.removeFromSuperview()
+        scanView = nil
+        guard translating, let sel = selection,
+              !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+        let scan = TranslateScanView(frame: sel, color: Self.accent)
+        addSubview(scan, positioned: .below, relativeTo: hintView)
+        scanView = scan
+    }
+
+    private func close() {
+        windowShapes.close(); removeHint(); removeToolbar()
+        scanView?.removeFromSuperview(); scanView = nil
+        onClose()
+    }
 }
 
 /// 标注说明的多行输入框（NSTextView）：原生 textContainerInset 内边距、layoutManager 多行排版，
