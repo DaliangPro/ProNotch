@@ -2298,14 +2298,16 @@ final class ScreenshotOverlayView: NSView, NSTextViewDelegate {
         let outSize = out.size
         let result = NSImage(size: outSize)
         result.lockFocus()
-        // 纯窗口吸附且真实形状已就绪：直接用窗口本体图（自带真实圆角、干净边缘、透明四角）。
-        // 不走"整屏裁剪 + 遮罩"——整屏图里窗口的投影会在遮罩边缘透出一圈黑边
+        // 纯窗口吸附且真实形状已就绪：内容取冻结整屏图，窗口本体图只当 alpha 遮罩裁出真实圆角。
+        // 不能直接用窗口本体图当内容——它只含这一个窗口，QuickTime 进度条/时间这类叠在上面的
+        // 子窗口会丢；遮罩用的是不含阴影的本体 alpha，直边内全不透明，不会透出投影黑边
         let usedWindowShape = snappedWindowRect != nil && sel == snappedWindowRect
             && out == sel && snappedWindowImage != nil
+        let outRect = NSRect(origin: .zero, size: outSize)
+        NSImage(cgImage: cropped, size: outSize).draw(in: outRect)
         if usedWindowShape, let shape = snappedWindowImage {
-            NSImage(cgImage: shape, size: outSize).draw(in: NSRect(origin: .zero, size: outSize))
-        } else {
-            NSImage(cgImage: cropped, size: outSize).draw(in: NSRect(origin: .zero, size: outSize))
+            NSImage(cgImage: shape, size: outSize).draw(in: outRect, from: .zero,
+                                                       operation: .destinationIn, fraction: 1)
         }
         let dx = -out.minX, dy = -out.minY
         // 译图（若有）只盖在选区那块位置
