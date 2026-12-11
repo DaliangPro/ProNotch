@@ -31,9 +31,12 @@ enum FullscreenDetector {
     ///   用户看到的是「副屏根本没有刘海」，极难联想到是全屏检测误判
     /// - 通知中心（layer 21，alpha 1.0）：弹通知时整屏铺开，实测持续约 4 秒后自行消失。
     ///   漏排 → 「正打着字刘海突然没了、过几秒又自己回来」，且只在恰好来通知时复现
+    /// - ChatGPT 桌面端（bundle id 是 com.openai.codex，layer 3，alpha 1.0）：运行期间在主屏
+    ///   常驻一个整屏透明覆盖窗。漏排 → 主屏刘海永久隐藏，只剩副屏有刘海
     private static let systemOverlayBundleIDs = [
         "com.apple.dock",
         "com.apple.notificationcenterui",
+        "com.openai.codex",
     ]
 
     /// 纯判定（可单测）：窗口列表里是否存在铺满 target 屏、且不属于排除进程的可见窗口。
