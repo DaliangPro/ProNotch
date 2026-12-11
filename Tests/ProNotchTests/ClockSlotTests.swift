@@ -138,14 +138,16 @@ final class ClockSlotTests: XCTestCase {
     /// 时钟卡开着就算组件页有内容——否则勾了时钟卡，组件页却因「没卡」被判为空
     func test时钟卡计入组件页可见性() {
         let d = UserDefaults.standard
-        let keys = [PrefKey.memoryWidgetEnabled, PrefKey.weatherWidgetEnabled, PrefKey.clockWidgetEnabled]
+        let keys = [PrefKey.memoryWidgetEnabled, PrefKey.diskWidgetEnabled,
+                    PrefKey.weatherWidgetEnabled, PrefKey.clockWidgetEnabled]
         let backup = keys.map { d.object(forKey: $0) }
         defer { for (k, v) in zip(keys, backup) { d.set(v, forKey: k) } }
 
         d.set(false, forKey: PrefKey.memoryWidgetEnabled)
+        d.set(false, forKey: PrefKey.diskWidgetEnabled)
         d.set(false, forKey: PrefKey.weatherWidgetEnabled)
         d.set(false, forKey: PrefKey.clockWidgetEnabled)
-        XCTAssertFalse(SettingsStore.anyWidgetVisible(), "三张卡全关＝组件页空")
+        XCTAssertFalse(SettingsStore.anyWidgetVisible(), "四张卡全关＝组件页空")
 
         d.set(true, forKey: PrefKey.clockWidgetEnabled)
         XCTAssertTrue(SettingsStore.anyWidgetVisible(), "只开时钟卡也算组件页有内容")

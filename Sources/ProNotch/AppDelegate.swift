@@ -102,7 +102,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             chat: ChatStore(), usage: UsageStore(), agentSessions: AgentSessionsStore(),
             agentActivity: AgentActivityStore(), agentCompletion: AgentCompletionStore(),
             quickActions: QuickActionsStore(), settings: SettingsStore(),
-            memory: MemoryStore(), weather: WeatherStore(),
+            memory: MemoryStore(), disk: DiskStore(), weather: WeatherStore(),
             systemHUD: SystemHUDStore())
         // 对齐核查：离屏渲染展开面板四页 PNG 后退出（-snapshotPanel）。同样须用正式签名实例跑
         if CommandLine.arguments.contains("-snapshotPanel") {

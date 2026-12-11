@@ -125,6 +125,14 @@ final class SettingsStore: ObservableObject {
                 name: .proNotchWidgetVisibilityChanged, object: nil)
         }
     }
+    /// 组件页是否显示磁盘卡（默认开）。同为「内部开关」：关 = 不渲染、不采样
+    @Published var diskWidgetEnabled: Bool {
+        didSet {
+            UserDefaults.standard.set(diskWidgetEnabled, forKey: PrefKey.diskWidgetEnabled)
+            NotificationCenter.default.post(
+                name: .proNotchWidgetVisibilityChanged, object: nil)
+        }
+    }
     /// 展开面板「组件」页是否显示天气卡（默认开）。同为「内部开关」，与预警（弹出式）、
     /// 收起态槽位各自独立
     /// 时钟卡显不显示在组件页。时钟是功能组件的一员（大梁老师 2026-08-05 纠正：
@@ -157,9 +165,10 @@ final class SettingsStore: ObservableObject {
     nonisolated static func anyWidgetVisible() -> Bool {
         let d = UserDefaults.standard
         let mem = d.object(forKey: PrefKey.memoryWidgetEnabled) as? Bool ?? true
+        let disk = d.object(forKey: PrefKey.diskWidgetEnabled) as? Bool ?? true
         let wea = d.object(forKey: PrefKey.weatherWidgetEnabled) as? Bool ?? true
         let clk = d.object(forKey: PrefKey.clockWidgetEnabled) as? Bool ?? false
-        return mem || wea || clk
+        return mem || disk || wea || clk
     }
 
     // MARK: - 音量 / 亮度 HUD
@@ -435,6 +444,7 @@ final class SettingsStore: ObservableObject {
             .map { Set($0.compactMap(WeatherAlertType.init(rawValue:))) }
             ?? Set(WeatherAlertType.allCases)
         memoryWidgetEnabled = UserDefaults.standard.bool(forKey: PrefKey.memoryWidgetEnabled)
+        diskWidgetEnabled = UserDefaults.standard.bool(forKey: PrefKey.diskWidgetEnabled)
         weatherWidgetEnabled = UserDefaults.standard.bool(forKey: PrefKey.weatherWidgetEnabled)
         // HUD 两个开关默认关，因此不进 PrefDefault.register()：bool(forKey:) 的天然 false 就是默认值
         volumeHUDEnabled = UserDefaults.standard.bool(forKey: PrefKey.volumeHUDEnabled)

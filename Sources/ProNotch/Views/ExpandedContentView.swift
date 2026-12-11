@@ -9,6 +9,7 @@ struct ExpandedContentView: View {
     @EnvironmentObject var agentSessions: AgentSessionsStore
     @EnvironmentObject var usageStore: UsageStore
     @EnvironmentObject var memoryStore: MemoryStore
+    @EnvironmentObject var diskStore: DiskStore
     @EnvironmentObject var weatherStore: WeatherStore
 
     @State private var draggedTab: NotchViewModel.Tab?
@@ -187,6 +188,7 @@ struct ExpandedContentView: View {
         case .widgets:
             AccessoryButton(icon: "arrow.clockwise", tip: "刷新") {
                 memoryStore.refresh()
+                diskStore.refresh()
                 weatherStore.refresh(force: true)
             }
         }

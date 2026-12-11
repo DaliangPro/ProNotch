@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// 应用级数据层：十三个 Store 在启动时一次建齐、全程存活。
+/// 应用级数据层：十四个 Store 在启动时一次建齐、全程存活。
 ///
 /// 它们之所以不挂在刘海窗口上，是因为换屏（接显示器、合盖）要重建窗口，
 /// 而对话记录、剪贴板监听这些状态不能跟着窗口一起没。既然它们总是同进同出，
@@ -21,6 +21,7 @@ struct AppEnvironment {
     let quickActions: QuickActionsStore
     let settings: SettingsStore
     let memory: MemoryStore
+    let disk: DiskStore
     let weather: WeatherStore
     let systemHUD: SystemHUDStore
 }
@@ -40,6 +41,7 @@ extension View {
             .environmentObject(env.agentActivity)
             .environmentObject(env.agentCompletion)
             .environmentObject(env.memory)
+            .environmentObject(env.disk)
             .environmentObject(env.weather)
             .environmentObject(env.systemHUD)
     }

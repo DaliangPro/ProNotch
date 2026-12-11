@@ -25,6 +25,7 @@ enum PrefKey {
 
     // MARK: - 组件页卡片
     static let memoryWidgetEnabled = "memoryWidgetEnabled"
+    static let diskWidgetEnabled = "diskWidgetEnabled"
     static let weatherWidgetEnabled = "weatherWidgetEnabled"
 
     // MARK: - 音量 / 亮度 HUD
@@ -103,6 +104,7 @@ enum PrefDefault {
         UserDefaults.standard.register(defaults: [
             PrefKey.hideNotchInFullscreen: true,
             PrefKey.memoryWidgetEnabled: true,
+            PrefKey.diskWidgetEnabled: true,
             PrefKey.weatherWidgetEnabled: true,
             PrefKey.clipboardEnabled: true,
             PrefKey.clipboardLimit: 200,

@@ -84,6 +84,10 @@ struct NotchPage: View {
                              action: { settings.memoryWidgetEnabled.toggle() }) {
                     tileIcon("memorychip", on: settings.memoryWidgetEnabled)
                 }
+                SettingsTile(title: "磁盘卡", isOn: settings.diskWidgetEnabled,
+                             action: { settings.diskWidgetEnabled.toggle() }) {
+                    tileIcon("internaldrive", on: settings.diskWidgetEnabled)
+                }
                 SettingsTile(title: "世界时钟", isOn: settings.clockWidgetEnabled,
                              action: { settings.clockWidgetEnabled.toggle() }) {
                     tileIcon("clock", on: settings.clockWidgetEnabled)

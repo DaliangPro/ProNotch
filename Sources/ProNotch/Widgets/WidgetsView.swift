@@ -9,40 +9,51 @@ extension MemorySnapshot {
     }
 }
 
-/// 组件页：整机内存 + 实时天气 + 世界时钟（与额度页同设计语言，后续新组件的家）
+/// 组件页：整机内存 + 磁盘 + 实时天气 + 世界时钟（与额度页同设计语言，后续新组件的家）
 struct WidgetsView: View {
     @EnvironmentObject var memory: MemoryStore
+    @EnvironmentObject var disk: DiskStore
     @EnvironmentObject var weather: WeatherStore
     @EnvironmentObject var vm: NotchViewModel
     @EnvironmentObject var settings: SettingsStore
-    /// 看着页面时数据自己动：内存与排行 3 秒一刷；天气走 store 内置 15 分钟节流
+    /// 看着页面时数据自己动：内存、磁盘与排行 3 秒一刷；天气走 store 内置 15 分钟节流
     private let ticker = Timer.publish(every: 3, on: .main, in: .common).autoconnect()
     /// 出场动画开关：各卡错落浮入（额度页同款节奏）
     @State private var entrancePlayed = false
     /// 时钟卡当前时刻。跟着页面既有的 3 秒心跳走，不单开定时器
     @State private var now = Date()
 
+    private enum Kind: Hashable { case memory, disk, weather, clock }
+
+    /// 卡片按各自「内部开关」显隐；关掉的卡不上树也不刷新（真停机）。
+    /// 顺序即排列：内存、磁盘（机器资源）一行，天气、时钟（时间地点）一行
+    private var kinds: [Kind] {
+        var list: [Kind] = []
+        if settings.memoryWidgetEnabled { list.append(.memory) }
+        if settings.diskWidgetEnabled { list.append(.disk) }
+        if settings.weatherWidgetEnabled { list.append(.weather) }
+        if settings.clockWidgetEnabled { list.append(.clock) }
+        return list
+    }
+
     var body: some View {
-        HStack(spacing: 12) {
-            // 只淡入、不上浮：进度条出场只保留从左往右充能，去掉跟随卡片的竖直位移
-            // 卡片按各自「内部开关」显隐；关掉的卡不上树也不刷新（真停机）
-            if settings.memoryWidgetEnabled {
-                MemoryCard(snapshot: memory.snapshot, top: memory.topProcesses,
-                           entrancePlayed: entrancePlayed)
-                    .opacity(entrancePlayed ? 1 : 0)
-                    .animation(.easeOut(duration: 0.3), value: entrancePlayed)
-            }
-            if settings.weatherWidgetEnabled {
-                WeatherCard(now: weather.now, error: weather.error,
-                            entrancePlayed: entrancePlayed, clock: now)
-                    .opacity(entrancePlayed ? 1 : 0)
-                    .animation(.easeOut(duration: 0.3).delay(0.07), value: entrancePlayed)
-            }
-            if settings.clockWidgetEnabled {
-                WorldClockCard(now: now, zones: settings.clockCardZones,
-                               entrancePlayed: entrancePlayed)
-                    .opacity(entrancePlayed ? 1 : 0)
-                    .animation(.easeOut(duration: 0.3).delay(0.14), value: entrancePlayed)
+        let kinds = kinds
+        // 两两一行（大梁老师 2026-12-11 定）：单数时末行那张独占整行
+        let rows = stride(from: 0, to: kinds.count, by: 2).map {
+            Array(kinds[$0..<min($0 + 2, kinds.count)])
+        }
+        VStack(spacing: 12) {
+            ForEach(rows.indices, id: \.self) { r in
+                HStack(spacing: 12) {
+                    ForEach(rows[r], id: \.self) { kind in
+                        // 只淡入、不上浮：进度条出场只保留从左往右充能，去掉跟随卡片的竖直位移
+                        card(kind)
+                            .opacity(entrancePlayed ? 1 : 0)
+                            .animation(.easeOut(duration: 0.3)
+                                .delay(Double(kinds.firstIndex(of: kind) ?? 0) * 0.07),
+                                       value: entrancePlayed)
+                    }
+                }
             }
         }
         .padding(.vertical, 14)
@@ -60,12 +71,32 @@ struct WidgetsView: View {
         .pageEntrance($entrancePlayed)
     }
 
+    @ViewBuilder
+    private func card(_ kind: Kind) -> some View {
+        switch kind {
+        case .memory:
+            MemoryCard(snapshot: memory.snapshot, top: memory.topProcesses,
+                       entrancePlayed: entrancePlayed)
+        case .disk:
+            DiskCard(root: disk.root, others: disk.others, entrancePlayed: entrancePlayed)
+        case .weather:
+            WeatherCard(now: weather.now, error: weather.error,
+                        entrancePlayed: entrancePlayed, clock: now)
+        case .clock:
+            WorldClockCard(now: now, zones: settings.clockCardZones,
+                           entrancePlayed: entrancePlayed)
+        }
+    }
+
     /// 只刷新正在显示的卡（内部开关关掉的卡不采样，真停机）：内存 refresh 走 host_statistics
-    /// ＋进程枚举，天气 refresh 可能走网络，都不该为一张隐藏的卡付出
+    /// ＋进程枚举，磁盘走后台宗卷枚举，天气 refresh 可能走网络，都不该为一张隐藏的卡付出
     private func refreshVisible() {
         if settings.memoryWidgetEnabled {
             memory.refresh()
             memory.refreshTopProcesses()
+        }
+        if settings.diskWidgetEnabled {
+            disk.refresh()
         }
         if settings.weatherWidgetEnabled {
             weather.refresh()
@@ -91,6 +122,13 @@ private struct CardRule: View {
     }
 }
 
+/// 卡内左右两栏之间的竖分隔线
+private struct CardColumnRule: View {
+    var body: some View {
+        Rectangle().fill(Color.white.opacity(0.08)).frame(width: 0.5)
+    }
+}
+
 /// 卡内元素错峰出场（大梁老师：天气卡不能一整块出来）：
 /// 上浮 7pt + 淡入，按 delay 排队——与启动台波浪/Agent 页发牌同一节奏语言
 private extension View {
@@ -102,7 +140,8 @@ private extension View {
     }
 }
 
-/// 内存卡：占用概览 + 充能进度条 + App 占用排行（大梁老师定）+ 三类明细
+/// 内存卡：左栏占用概览 + 充能进度条 + 三类明细，右栏 App 占用排行（大梁老师定）。
+/// 2×2 排列后卡变扁变宽（2026-12-11），上下堆叠放不下，改左右两栏
 private struct MemoryCard: View {
     let snapshot: MemorySnapshot?
     let top: [ProcessMemory]
@@ -122,64 +161,49 @@ private struct MemoryCard: View {
                 }
             }
             if let s = snapshot {
-                HStack(alignment: .firstTextBaseline) {
-                    Text("已用 \(MemorySnapshot.gb(s.used))")
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundColor(.white.opacity(0.6))
-                    Spacer()
-                    Text("\(Int(s.usedPercent.rounded()))%")
-                        .font(.system(size: 24, weight: .bold, design: .rounded))
-                        .foregroundColor(s.loadColor)
-                }
-                GeometryReader { geo in
-                    ZStack(alignment: .leading) {
-                        Capsule().fill(Color.white.opacity(0.1))
-                        // 出场充能：从 0 涨到当前占用（额度页同款）
-                        Capsule().fill(s.loadColor)
-                            .frame(width: max(3, geo.size.width * min(1, s.usedPercent / 100)
-                                                 * (entrancePlayed ? 1 : 0)))
-                            .animation(.easeOut(duration: 0.55).delay(0.18),
-                                       value: entrancePlayed)
-                    }
-                }
-                .frame(height: 6)
-                Spacer(minLength: 4)
-                // App 占用排行：谁在吃内存一目了然。Helper/服务已并入宿主 App 一行
-                //（大梁老师定），数值为组内 phys_footprint 加总（活动监视器同口径）。
-                // 视口定高 6 行、位置不动，往下滑看其余名次（大梁老师：别铺满，能滑就行）
-                ScrollView(.vertical, showsIndicators: false) {
+                HStack(alignment: .top, spacing: 14) {
                     VStack(alignment: .leading, spacing: 8) {
-                        ForEach(top) { proc in
-                            HStack(spacing: 7) {
-                                if let icon = proc.icon {
-                                    Image(nsImage: icon)
-                                        .resizable().frame(width: 16, height: 16)
-                                } else {
-                                    Image(systemName: "gearshape.fill")
+                        UsageHeadline(label: "已用 \(MemorySnapshot.gb(s.used))",
+                                      percent: s.usedPercent, color: s.loadColor,
+                                      entrancePlayed: entrancePlayed)
+                        Spacer(minLength: 2)
+                        VStack(alignment: .leading, spacing: 5) {
+                            detailRow("App 内存", s.appMemory)
+                            detailRow("联动内存", s.wired)
+                            detailRow("被压缩", s.compressed)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    CardColumnRule()
+                    // App 占用排行：谁在吃内存一目了然。Helper/服务已并入宿主 App 一行
+                    //（大梁老师定），数值为组内 phys_footprint 加总（活动监视器同口径）。
+                    // 视口随卡高，往下滑看其余名次（大梁老师：别铺满，能滑就行）
+                    ScrollView(.vertical, showsIndicators: false) {
+                        VStack(alignment: .leading, spacing: 7) {
+                            ForEach(top) { proc in
+                                HStack(spacing: 7) {
+                                    if let icon = proc.icon {
+                                        Image(nsImage: icon)
+                                            .resizable().frame(width: 16, height: 16)
+                                    } else {
+                                        Image(systemName: "gearshape.fill")
+                                            .font(.system(size: 11))
+                                            .foregroundColor(.white.opacity(0.35))
+                                            .frame(width: 16, height: 16)
+                                    }
+                                    Text(proc.name)
                                         .font(.system(size: 11))
-                                        .foregroundColor(.white.opacity(0.35))
-                                        .frame(width: 16, height: 16)
+                                        .foregroundColor(.white.opacity(0.85))
+                                        .lineLimit(1).truncationMode(.tail)
+                                    Spacer()
+                                    Text(MemorySnapshot.mem(proc.footprint))
+                                        .font(.system(size: 11, weight: .semibold, design: .rounded))
+                                        .foregroundColor(.white.opacity(0.7))
                                 }
-                                Text(proc.name)
-                                    .font(.system(size: 11))
-                                    .foregroundColor(.white.opacity(0.85))
-                                    .lineLimit(1).truncationMode(.tail)
-                                Spacer()
-                                Text(MemorySnapshot.mem(proc.footprint))
-                                    .font(.system(size: 11, weight: .semibold, design: .rounded))
-                                    .foregroundColor(.white.opacity(0.7))
                             }
                         }
                     }
-                    .padding(.vertical, 2)
-                }
-                .frame(height: 140)   // 恰好 6 行（16 行高 + 8 间距）
-                Spacer(minLength: 4)
-                CardRule()
-                VStack(alignment: .leading, spacing: 6) {
-                    detailRow("App 内存", s.appMemory)
-                    detailRow("联动内存", s.wired)
-                    detailRow("被压缩", s.compressed)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             } else {
                 Spacer()
@@ -198,6 +222,184 @@ private struct MemoryCard: View {
             Text(MemorySnapshot.gb(bytes))
                 .font(.system(size: 11, weight: .semibold, design: .rounded))
                 .foregroundColor(.white.opacity(0.85))
+        }
+    }
+}
+
+/// 「已用 xx + 大号百分比 + 充能进度条」：内存卡、磁盘卡共用的概览头
+private struct UsageHeadline: View {
+    let label: String
+    let percent: Double
+    let color: Color
+    /// 紧跟已用段之后的浅色段（磁盘的「可清除」）；0 = 不画
+    var secondaryPercent: Double = 0
+    var entrancePlayed = true
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(label)
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundColor(.white.opacity(0.6))
+                Spacer()
+                Text("\(Int(percent.rounded()))%")
+                    .font(.system(size: 24, weight: .bold, design: .rounded))
+                    .foregroundColor(color)
+            }
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Color.white.opacity(0.1))
+                    if secondaryPercent > 0 {
+                        Capsule().fill(color.opacity(0.35))
+                            .frame(width: max(3, geo.size.width
+                                                 * min(1, (percent + secondaryPercent) / 100)
+                                                 * (entrancePlayed ? 1 : 0)))
+                            .animation(.easeOut(duration: 0.55).delay(0.18),
+                                       value: entrancePlayed)
+                    }
+                    // 出场充能：从 0 涨到当前占用（额度页同款）
+                    Capsule().fill(color)
+                        .frame(width: max(3, geo.size.width * min(1, percent / 100)
+                                             * (entrancePlayed ? 1 : 0)))
+                        .animation(.easeOut(duration: 0.55).delay(0.18),
+                                   value: entrancePlayed)
+                }
+            }
+            .frame(height: 6)
+        }
+    }
+}
+
+extension VolumeUsage {
+    /// 磁盘的压力线比内存靠后：用到八成才橙、九成才红（满了才真会出事）
+    var loadColor: Color {
+        if usedPercent >= 90 { return Color(hex: "#FF453A") }
+        if usedPercent >= 80 { return Color(hex: "#FF9F0A") }
+        return .cyan
+    }
+}
+
+/// 磁盘卡（大梁老师 2026-12-11 加）：启动盘占用概览 + 可用/可清除/总容量。
+/// 接着外接盘时右侧多一栏，逐个列出各盘占用；只有启动盘时不重复列它，单栏铺开
+private struct DiskCard: View {
+    let root: VolumeUsage?
+    let others: [VolumeUsage]
+    var entrancePlayed = true
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            HStack(spacing: 6) {
+                Image(systemName: "internaldrive")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundColor(.white.opacity(0.85))
+                Text("磁盘").font(.system(size: 13, weight: .semibold)).foregroundColor(.white)
+                if let r = root {
+                    Text(r.name).font(.system(size: 10.5)).foregroundColor(.white.opacity(0.4))
+                        .lineLimit(1)
+                }
+                Spacer()
+                if let r = root {
+                    Text("共 \(VolumeUsage.size(r.total))")
+                        .font(.system(size: 10.5)).foregroundColor(.white.opacity(0.4))
+                }
+            }
+            if let r = root {
+                if others.isEmpty {
+                    // 三段正好拼成总量：已用 + 可清除 + 空闲；可用 = 可清除 + 空闲
+                    VStack(alignment: .leading, spacing: 8) {
+                        headline(r)
+                        Spacer(minLength: 2)
+                        HStack(spacing: 0) {
+                            metric("已用", r.used, dot: r.loadColor)
+                            metric("可清除", r.purgeable, dot: r.loadColor.opacity(0.35))
+                            metric("空闲", r.free, dot: .white.opacity(0.18))
+                        }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    HStack(alignment: .top, spacing: 14) {
+                        VStack(alignment: .leading, spacing: 8) {
+                            headline(r)
+                            Spacer(minLength: 2)
+                            VStack(alignment: .leading, spacing: 5) {
+                                detailRow("已用", r.used)
+                                detailRow("可清除", r.purgeable)
+                                detailRow("空闲", r.free)
+                            }
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        CardColumnRule()
+                        ScrollView(.vertical, showsIndicators: false) {
+                            VStack(alignment: .leading, spacing: 10) {
+                                ForEach(others) { volumeRow($0) }
+                            }
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
+                }
+            } else {
+                Spacer()
+                ProgressView().controlSize(.small)
+                    .frame(maxWidth: .infinity, alignment: .center)
+                Spacer()
+            }
+        }
+        .modifier(WidgetCardChrome())
+    }
+
+    private func headline(_ r: VolumeUsage) -> some View {
+        UsageHeadline(label: "可用 \(VolumeUsage.size(r.available))", percent: r.usedPercent,
+                      color: r.loadColor, secondaryPercent: r.purgeablePercent,
+                      entrancePlayed: entrancePlayed)
+    }
+
+    private func metric(_ label: String, _ bytes: Int64, dot: Color) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(VolumeUsage.size(bytes))
+                .font(.system(size: 13, weight: .semibold, design: .rounded))
+                .foregroundColor(.white.opacity(0.85))
+            HStack(spacing: 5) {
+                Circle().fill(dot).frame(width: 6, height: 6)
+                Text(label)
+                    .font(.system(size: 10))
+                    .foregroundColor(.white.opacity(0.45))
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func detailRow(_ label: String, _ bytes: Int64) -> some View {
+        HStack {
+            Text(label).font(.system(size: 11)).foregroundColor(.white.opacity(0.6))
+            Spacer()
+            Text(VolumeUsage.size(bytes))
+                .font(.system(size: 11, weight: .semibold, design: .rounded))
+                .foregroundColor(.white.opacity(0.85))
+        }
+    }
+
+    /// 外接盘一行：图标 + 盘名 + 可用/总量，下面一道细占用条
+    private func volumeRow(_ v: VolumeUsage) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 7) {
+                Image(nsImage: v.icon).resizable().frame(width: 16, height: 16)
+                Text(v.name)
+                    .font(.system(size: 11))
+                    .foregroundColor(.white.opacity(0.85))
+                    .lineLimit(1).truncationMode(.tail)
+                Spacer()
+                Text("\(VolumeUsage.size(v.available)) 可用")
+                    .font(.system(size: 11, weight: .semibold, design: .rounded))
+                    .foregroundColor(.white.opacity(0.7))
+            }
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Color.white.opacity(0.1))
+                    Capsule().fill(v.loadColor)
+                        .frame(width: max(2, geo.size.width * min(1, v.usedPercent / 100)))
+                }
+            }
+            .frame(height: 3)
         }
     }
 }
@@ -233,105 +435,112 @@ private struct WeatherCard: View {
                 }
             }
             if let w = now {
-                // 焦点行：图标 + 大温度；右侧体感与降水概率
-                HStack(alignment: .center, spacing: 10) {
-                    Image(systemName: w.symbol)
-                        .symbolRenderingMode(.multicolor)
-                        .font(.system(size: 30))
-                    Text("\(Int(w.temperature.rounded()))°")
-                        .font(.system(size: 34, weight: .bold, design: .rounded))
-                        .foregroundColor(.white)
-                    Spacer()
-                    VStack(alignment: .trailing, spacing: 4) {
-                        Text("体感 \(Int(w.apparent.rounded()))°")
-                            .font(.system(size: 11, weight: .medium))
-                            .foregroundColor(.white.opacity(0.6))
-                        HStack(spacing: 3) {
-                            Image(systemName: "drop.fill")
-                                .font(.system(size: 9))
-                                .foregroundColor(.cyan.opacity(0.7))
-                            Text("\(w.precipProb)%")
-                                .font(.system(size: 11, weight: .medium))
-                                .foregroundColor(.white.opacity(0.6))
+                // 2×2 排列后卡变扁变宽（2026-12-11）：左栏「此刻」（焦点行 + 逐时 + 四指标），
+                // 右栏 5 天预报
+                HStack(alignment: .top, spacing: 14) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        // 焦点行：图标 + 大温度；右侧体感与降水概率
+                        HStack(alignment: .center, spacing: 10) {
+                            Image(systemName: w.symbol)
+                                .symbolRenderingMode(.multicolor)
+                                .font(.system(size: 26))
+                            Text("\(Int(w.temperature.rounded()))°")
+                                .font(.system(size: 28, weight: .bold, design: .rounded))
+                                .foregroundColor(.white)
+                            Spacer()
+                            VStack(alignment: .trailing, spacing: 4) {
+                                Text("体感 \(Int(w.apparent.rounded()))°")
+                                    .font(.system(size: 11, weight: .medium))
+                                    .foregroundColor(.white.opacity(0.6))
+                                HStack(spacing: 3) {
+                                    Image(systemName: "drop.fill")
+                                        .font(.system(size: 9))
+                                        .foregroundColor(.cyan.opacity(0.7))
+                                    Text("\(w.precipProb)%")
+                                        .font(.system(size: 11, weight: .medium))
+                                        .foregroundColor(.white.opacity(0.6))
+                                }
+                            }
+                        }
+                        .entranceBit(entrancePlayed, delay: 0.1)
+                        // 逐时预报：紧贴焦点行的窄条，不吃纵向空间（大梁老师定）。
+                        // 一屏仍是 6 列（宽度按容器均分，与改横滑前的观感一致），
+                        // 往后 24 小时靠横滑看；按列吸附，停下来不会卡在半列上
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 0) {
+                                ForEach(Array(upcoming(w.hourly).enumerated()), id: \.element.id) { i, h in
+                                    VStack(spacing: 3) {
+                                        Text(h.hourLabel)
+                                            .font(.system(size: 9))
+                                            .foregroundColor(.white.opacity(0.45))
+                                        Image(systemName: h.symbol)
+                                            .symbolRenderingMode(.multicolor)
+                                            .font(.system(size: 13))
+                                        Text("\(Int(h.temp.rounded()))°")
+                                            .font(.system(size: 10.5, weight: .semibold, design: .rounded))
+                                            .foregroundColor(.white.opacity(0.85))
+                                    }
+                                    .containerRelativeFrame(.horizontal, count: 6, spacing: 0)
+                                    // 波浪只推头 6 列：后面的列出场时还在屏幕外，
+                                    // 按 i 一路加下去只会让第一屏迟迟不齐
+                                    .entranceBit(entrancePlayed, delay: 0.16 + Double(min(i, 5)) * 0.035)
+                                }
+                            }
+                            .scrollTargetLayout()
+                        }
+                        .scrollTargetBehavior(.viewAligned)
+                        // 高度必须钉死：横向 ScrollView 在纵向是贪心的，不给高度它会把
+                        // 剩下的空间全吃掉，5 天预报直接被挤出卡片（离屏渲染实测）。
+                        // 46 是这一列的自然高度（9pt 时刻 + 3 + 13pt 图标 + 3 + 10.5pt 温度），
+                        // 卡里字号都是写死的，不随系统字号变，量准了就不会裁
+                        .frame(height: 46)
+                        Spacer(minLength: 0)
+                        // 底行四指标：湿度 / 风速 / 日出 / 日落
+                        let metrics = [("湿度", "\(w.humidity)%"),
+                                       ("风速", String(format: "%.0f km/h", w.windSpeed)),
+                                       ("日出", w.sunrise.isEmpty ? "--" : w.sunrise),
+                                       ("日落", w.sunset.isEmpty ? "--" : w.sunset)]
+                        HStack(spacing: 0) {
+                            ForEach(Array(metrics.enumerated()), id: \.offset) { i, m in
+                                bottomMetric(m.0, m.1)
+                                    .entranceBit(entrancePlayed, delay: 0.55 + Double(i) * 0.035)   // 指标收尾
+                            }
                         }
                     }
-                }
-                .entranceBit(entrancePlayed, delay: 0.1)
-                // 逐时预报：紧贴焦点行的窄条，不吃纵向空间（大梁老师定）。
-                // 一屏仍是 6 列（宽度按容器均分，与改横滑前的观感一致），
-                // 往后 24 小时靠横滑看；按列吸附，停下来不会卡在半列上
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 0) {
-                        ForEach(Array(upcoming(w.hourly).enumerated()), id: \.element.id) { i, h in
-                            VStack(spacing: 3) {
-                                Text(h.hourLabel)
-                                    .font(.system(size: 9))
-                                    .foregroundColor(.white.opacity(0.45))
-                                Image(systemName: h.symbol)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    CardColumnRule()
+                    // 5 天预报（大梁老师：与其留白不如填内容）：五行均分弹性区，
+                    // 行高封顶 36 防天数少时拉太开
+                    VStack(spacing: 0) {
+                        ForEach(Array(w.days.enumerated()), id: \.element.id) { i, d in
+                            HStack(spacing: 8) {
+                                Text(d.dayLabel)
+                                    .font(.system(size: 12))
+                                    .foregroundColor(.white.opacity(0.75))
+                                    .frame(width: 36, alignment: .leading)
+                                Image(systemName: d.symbol)
                                     .symbolRenderingMode(.multicolor)
-                                    .font(.system(size: 13))
-                                Text("\(Int(h.temp.rounded()))°")
-                                    .font(.system(size: 10.5, weight: .semibold, design: .rounded))
+                                    .font(.system(size: 14))
+                                    .frame(width: 20)
+                                HStack(spacing: 2) {
+                                    Image(systemName: "drop.fill")
+                                        .font(.system(size: 8))
+                                        .foregroundColor(.cyan.opacity(0.55))
+                                    Text("\(d.precipProb)%")
+                                        .font(.system(size: 10))
+                                        .foregroundColor(.white.opacity(0.45))
+                                }
+                                Spacer()
+                                Text("\(Int(d.tMin.rounded()))° ~ \(Int(d.tMax.rounded()))°")
+                                    .font(.system(size: 12, weight: .semibold, design: .rounded))
                                     .foregroundColor(.white.opacity(0.85))
                             }
-                            .containerRelativeFrame(.horizontal, count: 6, spacing: 0)
-                            // 波浪只推头 6 列：后面的列出场时还在屏幕外，
-                            // 按 i 一路加下去只会让第一屏迟迟不齐
-                            .entranceBit(entrancePlayed, delay: 0.16 + Double(min(i, 5)) * 0.035)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .frame(maxHeight: 36)   // 行高封顶：舒展但别拉满
+                            .entranceBit(entrancePlayed, delay: 0.3 + Double(i) * 0.05)   // 5 行发牌
                         }
                     }
-                    .scrollTargetLayout()
-                }
-                .scrollTargetBehavior(.viewAligned)
-                // 高度必须钉死：横向 ScrollView 在纵向是贪心的，不给高度它会把
-                // 剩下的空间全吃掉，5 天预报直接被挤出卡片（离屏渲染实测）。
-                // 46 是这一列的自然高度（9pt 时刻 + 3 + 13pt 图标 + 3 + 10.5pt 温度），
-                // 卡里字号都是写死的，不随系统字号变，量准了就不会裁
-                .frame(height: 46)
-                CardRule()
-                // 5 天预报（大梁老师：与其留白不如填内容）：五行均分弹性区，
-                // 行高封顶 44 防天数少时拉太开
-                VStack(spacing: 0) {
-                    ForEach(Array(w.days.enumerated()), id: \.element.id) { i, d in
-                        HStack(spacing: 8) {
-                            Text(d.dayLabel)
-                                .font(.system(size: 12))
-                                .foregroundColor(.white.opacity(0.75))
-                                .frame(width: 36, alignment: .leading)
-                            Image(systemName: d.symbol)
-                                .symbolRenderingMode(.multicolor)
-                                .font(.system(size: 14))
-                                .frame(width: 20)
-                            HStack(spacing: 2) {
-                                Image(systemName: "drop.fill")
-                                    .font(.system(size: 8))
-                                    .foregroundColor(.cyan.opacity(0.55))
-                                Text("\(d.precipProb)%")
-                                    .font(.system(size: 10))
-                                    .foregroundColor(.white.opacity(0.45))
-                            }
-                            Spacer()
-                            Text("\(Int(d.tMin.rounded()))° ~ \(Int(d.tMax.rounded()))°")
-                                .font(.system(size: 12, weight: .semibold, design: .rounded))
-                                .foregroundColor(.white.opacity(0.85))
-                        }
-                        .frame(maxHeight: .infinity)
-                        .frame(maxHeight: 44)   // 行高封顶：舒展但别拉满
-                        .entranceBit(entrancePlayed, delay: 0.3 + Double(i) * 0.05)   // 5 行发牌
-                    }
-                }
-                .frame(maxHeight: .infinity)
-                CardRule()
-                // 底行四指标：湿度 / 风速 / 日出 / 日落
-                let metrics = [("湿度", "\(w.humidity)%"),
-                               ("风速", String(format: "%.0f km/h", w.windSpeed)),
-                               ("日出", w.sunrise.isEmpty ? "--" : w.sunrise),
-                               ("日落", w.sunset.isEmpty ? "--" : w.sunset)]
-                HStack(spacing: 0) {
-                    ForEach(Array(metrics.enumerated()), id: \.offset) { i, m in
-                        bottomMetric(m.0, m.1)
-                            .entranceBit(entrancePlayed, delay: 0.55 + Double(i) * 0.035)   // 指标收尾
-                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             } else if let err = error {
                 Spacer()
@@ -393,14 +602,29 @@ private struct WorldClockCard: View {
                     .frame(maxWidth: .infinity, alignment: .center)
                 Spacer()
             } else {
-                VStack(spacing: 0) {
-                    ForEach(Array(zones.enumerated()), id: \.offset) { i, zone in
-                        if i > 0 { CardRule() }
-                        row(zone)
+                // 2×2 排列后卡变扁变宽（2026-12-11）：城市两两并排，
+                // 一屏放得下 6 城；再多往下滑
+                let pairs = stride(from: 0, to: zones.count, by: 2).map {
+                    Array(zones[$0..<min($0 + 2, zones.count)])
+                }
+                ScrollView(.vertical, showsIndicators: false) {
+                    VStack(spacing: 0) {
+                        ForEach(pairs.indices, id: \.self) { i in
+                            if i > 0 { CardRule() }
+                            HStack(spacing: 14) {
+                                row(pairs[i][0])
+                                CardColumnRule().frame(height: 22)
+                                    .opacity(pairs[i].count > 1 ? 1 : 0)
+                                if pairs[i].count > 1 {
+                                    row(pairs[i][1])
+                                } else {
+                                    Color.clear.frame(maxWidth: .infinity, maxHeight: 1)
+                                }
+                            }
                             .entranceBit(entrancePlayed, delay: 0.12 + Double(i) * 0.045)
+                        }
                     }
                 }
-                Spacer(minLength: 0)
             }
         }
         .modifier(WidgetCardChrome())
