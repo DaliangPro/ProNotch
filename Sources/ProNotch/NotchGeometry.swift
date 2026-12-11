@@ -58,6 +58,16 @@ enum NotchGeometry {
         return primary
     }
 
+    /// 刘海会出现在哪几类屏上：有没有内置屏（真刘海）、有没有外接屏（假刘海，带上它的真实尺寸）。
+    /// 与 NotchWindowController 同一判据（safeAreaInsets.top > 0 即真刘海）。
+    /// 一块屏都拿不到（极端情况）时按内置屏处理，设置页不至于空着
+    static func screenKinds(for mode: NotchScreenMode) -> (builtIn: Bool, external: CGSize?) {
+        let screens = screens(for: mode)
+        let builtIn = screens.contains { $0.safeAreaInsets.top > 0 }
+        let external = screens.first { $0.safeAreaInsets.top <= 0 }.map { notchRect(on: $0).size }
+        return (builtIn || external == nil, external)
+    }
+
     /// 刘海矩形（全局坐标，AppKit 原点在屏幕左下角）
     static func notchRect(on screen: NSScreen) -> CGRect {
         let frame = screen.frame
@@ -71,8 +81,9 @@ enum NotchGeometry {
                           width: width,
                           height: topInset)
         }
-        // 无刘海屏幕：在菜单栏顶部居中模拟一个热区，高度与菜单栏一致
-        let width: CGFloat = 200
+        // 无刘海屏幕：在菜单栏顶部居中模拟一个热区，高度与菜单栏一致。
+        // 宽 160：槽位内容收进假刘海里，200 时两侧留白偏多（大梁老师 2026-12-10 选方案 D）
+        let width: CGFloat = 160
         let menuBarHeight = max(frame.maxY - screen.visibleFrame.maxY, 24)
         return CGRect(x: frame.midX - width / 2,
                       y: frame.maxY - menuBarHeight,

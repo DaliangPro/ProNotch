@@ -1,10 +1,10 @@
 import SwiftUI
 
 /// 刘海收起态的真实预览：只画黑色胶囊本身，两侧槽位按真实样式渲染
-///（内存环、天气图标加气温、时钟），改左右槽位立刻看到效果。
+///（内存进度条、天气图标加气温、时钟），改左右槽位立刻看到效果。
 /// 此前那版是黑条上两个文字下拉，大梁老师觉得太抽象；加过一条假菜单栏当背景，也被他去掉了——不需要背景。
 ///
-/// 内容渲染与 `CollapsedSlotsView` 同一套口径（环 21pt、字号、间距），只是不依赖 NotchViewModel；
+/// 内容渲染与 `CollapsedSlotsView` 同一套口径（内存条共用 `MemoryBarSlot`、时钟共用 `clockFont`），只是不依赖 NotchViewModel；
 /// 内存用一次性读数，天气取设置窗环境里那份 WeatherStore 的当前值，时钟按所选时区走真实时间
 struct NotchPreview: View {
     @EnvironmentObject var settings: SettingsStore
@@ -16,15 +16,58 @@ struct NotchPreview: View {
     private let sideWidth: CGFloat = NotchSlot.fixedSideWidth
     private let pillHeight: CGFloat = 32
 
+    /// 正在编辑哪类屏的槽位（与设置页左/右选择行共用）。两类屏都在用时点预览即可切换
+    @Binding var editingExternal: Bool
+
     var body: some View {
-        pill
-            .frame(maxWidth: .infinity)
-            .onAppear { memory.refresh() }
+        let kinds = NotchGeometry.screenKinds(for: settings.notchScreenMode)
+        VStack(spacing: 6) {
+            // 两类屏都在用时两种形态都画、各配一行小字，正在编辑的那块亮、另一块压暗；只有一类时只画那一种
+            if kinds.builtIn {
+                selectable(external: false, both: kinds.external != nil) {
+                    pill
+                }
+            }
+            if let size = kinds.external {
+                selectable(external: true, both: kinds.builtIn) {
+                    insidePill(size)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .onAppear { memory.refresh() }
     }
 
-    /// 黑色胶囊：两侧都关时只有物理刘海那么宽；任一侧开启即两侧对称加宽（与真实一致）
+    @ViewBuilder
+    private func selectable<P: View>(external: Bool, both: Bool, @ViewBuilder pill: () -> P) -> some View {
+        if both {
+            let on = editingExternal == external
+            VStack(spacing: 6) {
+                pill()
+                Text(external ? "外接屏" : "内置屏")
+                    .font(.system(size: 11, weight: on ? .semibold : .regular))
+                    .foregroundColor(on ? .primary : .secondary)
+            }
+            .opacity(on ? 1 : 0.45)
+            .contentShape(Rectangle())
+            .onTapGesture { editingExternal = external }
+            .padding(.bottom, external ? 0 : 6)
+        } else {
+            pill()
+        }
+    }
+
+    /// 外接屏假刘海：内容收进刘海里、宽度不变（与真实刘海共用 `InsideSlotsRow` 排法）
+    private func insidePill(_ size: CGSize) -> some View {
+        let s = settings.slots(inside: true)
+        return InsideSlotsRow(left: s.left, right: s.right, size: size) { slot($0) }
+            .background(UnevenRoundedRectangle(bottomLeadingRadius: 10, bottomTrailingRadius: 10, style: .continuous)
+                .fill(Color.black))
+    }
+
+    /// 内置屏黑色胶囊：两侧都关时只有物理刘海那么宽；任一侧开启即两侧对称加宽（与真实一致）
     private var pill: some View {
-        let active = settings.sideSlotsActive
+        let active = settings.sideSlotsActive(inside: false)
         return HStack(spacing: 0) {
             if active {
                 slot(settings.leftSlot)
@@ -53,32 +96,12 @@ struct NotchPreview: View {
         }
     }
 
-    private static let ringWidth: CGFloat = 2.5
-
-    private var memorySlot: some View {
-        ZStack {
-            Circle().strokeBorder(Color.white.opacity(0.15), lineWidth: Self.ringWidth)
-            if let s = memory.snapshot {
-                Circle().inset(by: Self.ringWidth / 2)
-                    .trim(from: 0, to: min(1, s.usedPercent / 100))
-                    .stroke(s.loadColor, style: StrokeStyle(lineWidth: Self.ringWidth, lineCap: .round))
-                    .rotationEffect(.degrees(-90))
-                Text("\(Int(s.usedPercent.rounded()))")
-                    .font(.system(size: 9, weight: .semibold, design: .rounded))
-                    .foregroundColor(.white.opacity(0.9))
-                    .minimumScaleFactor(0.7)
-            } else {
-                Text("--").font(.system(size: 9, weight: .semibold, design: .rounded))
-                    .foregroundColor(.white.opacity(0.35))
-            }
-        }
-        .frame(width: 21, height: 21)
-    }
+    private var memorySlot: some View { MemoryBarSlot(snapshot: memory.snapshot) }
 
     private var clockSlot: some View {
         TimelineView(.everyMinute) { ctx in
             Text(ClockFormatter.text(for: ctx.date, zone: settings.clockZone.timeZone))
-                .font(.system(size: 13, weight: .medium, design: .rounded).monospacedDigit())
+                .font(NotchSlot.clockFont)
                 .foregroundColor(.white.opacity(0.92))
                 .frame(width: NotchSlot.clockWidth)
         }

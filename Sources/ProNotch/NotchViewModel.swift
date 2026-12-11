@@ -115,9 +115,16 @@ final class NotchViewModel: ObservableObject {
     /// 两侧功能区是否启用（任一侧配了内容即 true，由设置驱动）；
     /// 关闭后收起态退回物理刘海原宽，侧区热区同步失效
     @Published var sideSlotsActive = true
-    /// 收起态黑形状总宽 = 物理刘海 + 两侧功能区（大梁老师要求收起态更宽）
+    /// 槽位内容是否收进刘海里面（外接屏假刘海）。
+    ///
+    /// 物理刘海中间是摄像头，信息只能往两侧加宽放；外接屏的刘海是画出来的，
+    /// 中间那块本来空着，内容直接放进去、刘海宽度不变（大梁老师 2026-12-10 定，排法见 `InsideSlotsRow`）。
+    /// 由 NotchWindowController 按屏幕有无真实刘海决定，每块屏各自一种形态
+    let slotsInside: Bool
+    /// 收起态黑形状总宽 = 物理刘海 + 两侧功能区（大梁老师要求收起态更宽）；
+    /// 内容收进刘海时恒为刘海本身的宽
     var collapsedShapeWidth: CGFloat {
-        notchRect.width + (sideSlotsActive ? sideSlotWidth * 2 : 0)
+        notchRect.width + (sideSlotsActive && !slotsInside ? sideSlotWidth * 2 : 0)
     }
 
     /// 「手上有活没干完」期间为 true，暂停鼠标离开触发的自动收起。
@@ -219,8 +226,9 @@ final class NotchViewModel: ObservableObject {
     private let collapseDelay: TimeInterval = 0.18
     private let animationDuration: TimeInterval = 0.35
 
-    init(notchRect: CGRect) {
+    init(notchRect: CGRect, slotsInside: Bool = false) {
         self.notchRect = notchRect
+        self.slotsInside = slotsInside
         // 恢复保存的标签顺序:去重去失效,版本新增的标签追加到末尾——老用户拖好的顺序不因升级重置
         let saved = (UserDefaults.standard.stringArray(forKey: "tabOrder") ?? [])
             .compactMap { Tab(rawValue: $0) ?? Tab.legacyNames[$0] }
@@ -273,7 +281,7 @@ final class NotchViewModel: ObservableObject {
     /// 左右扩到两侧功能区——收起态黑形状加宽后，悬停侧区同样展开
     private var enterRect: CGRect {
         var rect = notchRect
-        if sideSlotsActive {
+        if sideSlotsActive && !slotsInside {
             rect.origin.x -= sideSlotWidth
             rect.size.width += sideSlotWidth * 2
         }

@@ -17,6 +17,8 @@ enum PrefKey {
     static let notchScreenMode = "notchScreenMode"
     static let notchLeftSlot = "notchLeftSlot"
     static let notchRightSlot = "notchRightSlot"
+    static let notchExternalLeftSlot = "notchExternalLeftSlot"
+    static let notchExternalRightSlot = "notchExternalRightSlot"
     static let clockZone = "clockZone"
     static let clockWidgetEnabled = "clockWidgetEnabled"
     static let clockCardZones = "clockCardZones"

@@ -31,8 +31,10 @@ enum NotchSlot: String, CaseIterable {
     /// 外侧自然让开圆角直壁与可见留白，指示灯稳稳落在黑条里。左右两侧同取此值，pill 恒对称。
     static let fixedSideWidth: CGFloat = 56
 
-    /// 时钟内容宽。13pt 等宽数字下「08:02」实测 37.3pt，取 40 留余量
+    /// 时钟内容宽。13pt 半粗等宽数字下「08:02」实测 38.9pt（NSFont 量的），取 40 留余量
     static let clockWidth: CGFloat = 40
+    /// 时钟字体（收起态与设置页预览共用）。2026-12-11 随 C 方案由 medium 改半粗，与内存、温度数字同一字重
+    static let clockFont = Font.system(size: 13, weight: .semibold, design: .rounded).monospacedDigit()
 
     /// 该槽位内容**自身**所需宽度（内容 + 摄像头侧内边距 + 让开圆角直壁 `cornerInset` + 可见留白 `dotEdgeGap`）。
     /// 不参与布局——布局一律用 `fixedSideWidth`；仅供自检：必须 ≤ `fixedSideWidth`，
@@ -41,10 +43,9 @@ enum NotchSlot: String, CaseIterable {
         let trailingAir = Self.cornerInset + Self.dotEdgeGap   // 让开圆角直壁 + 可见留白
         switch self {
         case .none: return 0
-        // 内存环外径 21：描边收在框内，不再向外多探（见 `CollapsedSlotsView.memorySlot`）
-        case .memory: return 21 + Self.leadingPad + trailingAir
+        case .memory: return MemoryBarSlot.width + Self.leadingPad + trailingAir
         case .weather: return Self.fixedSideWidth                     // 最宽内容，正好等于固定框
-        // 13pt 等宽数字下「08:02」实测 37.3pt（NSFont 量的，别凭字符数估——
+        // 13pt 等宽数字下「08:02」实测 38.9pt（NSFont 量的，别凭字符数估——
         // 我按 5×7 估了 36，差 1.3pt 就把时间折成了两行，离屏渲染当场看见）。
         // 取 40 留出余量，仍在固定框可用宽 42 之内
         case .clock: return Self.clockWidth + Self.leadingPad + trailingAir
@@ -86,9 +87,28 @@ struct CollapsedSlotsView: View {
 
     var body: some View {
         // 两侧都关时整个视图不上树：10 秒心跳的订阅一并拆除，不再空转（真停机）
-        if settings.sideSlotsActive {
-            slotsBody
+        if settings.sideSlotsActive(inside: vm.slotsInside) {
+            Group {
+                if vm.slotsInside { insideBody } else { slotsBody }
+            }
+            .onAppear {
+                now = Date()
+                refreshActive()
+            }
+            .onReceive(ticker) { _ in
+                guard !vm.isExpanded else { return }
+                // 时钟每拍都推：展开时不推也没事，收起那一刻 onAppear 会补齐
+                now = Date()
+                refreshActive()
+            }
         }
+    }
+
+    /// 外接屏假刘海：内容收进刘海里面，刘海宽度不变（大梁老师 2026-12-10 定，排法见 `InsideSlotsRow`）。
+    /// 大卡张开时原地不动——物理刘海上外移是为了让开摄像头，假刘海中间没东西要让
+    private var insideBody: some View {
+        let s = settings.slots(inside: true)
+        return InsideSlotsRow(left: s.left, right: s.right, size: vm.notchRect.size) { slotContent($0) }
     }
 
     /// 两个 slot 分居的跨度。
@@ -135,21 +155,12 @@ struct CollapsedSlotsView: View {
                 .frame(maxHeight: .infinity)
         }
         .frame(width: slotsSpan, height: vm.notchRect.height)
-        .onAppear {
-            now = Date()
-            refreshActive()
-        }
-        .onReceive(ticker) { _ in
-            guard !vm.isExpanded else { return }
-            // 时钟每拍都推：展开时不推也没事，收起那一刻 onAppear 会补齐
-            now = Date()
-            refreshActive()
-        }
     }
 
     /// 只刷新被启用的数据源（天气关掉就不触发定位/联网）
     private func refreshActive() {
-        let slots = [settings.leftSlot, settings.rightSlot]
+        let own = settings.slots(inside: vm.slotsInside)
+        let slots = [own.left, own.right]
         if slots.contains(.memory) { memory.refresh() }
         if slots.contains(.weather) { weather.refresh() }
     }
@@ -164,39 +175,7 @@ struct CollapsedSlotsView: View {
         }
     }
 
-    /// 环的描边宽度。描边压在环形路径上、向内外各探半个线宽，
-    /// 所以圆必须先往里收 `ringWidth / 2`，环的**外沿**才严格落在 21pt 框边上
-    private static let ringWidth: CGFloat = 2.5
-
-    /// 内存圆环（大梁老师定）：环色随压力变、数字嵌环心，
-    /// 比图标+文字横排省一半宽度；% 由环形本身表意，环心只放数字。
-    ///
-    /// 环收在 21pt 框**以内**（大梁老师定）：此前用 `stroke` 时描边向外多探 1.25pt，
-    /// 大卡张开时左侧外沿量到 12.0pt 而右侧 14.5pt——两侧的框本是严格对齐的，
-    /// 差的就是这圈描边。收进来后外沿正好压在 14pt 内容线上，代价是环小 2.5pt
-    private var memorySlot: some View {
-        ZStack {
-            // strokeBorder 把描边画在圆的内侧，外沿即框边
-            Circle().strokeBorder(Color.white.opacity(0.15), lineWidth: Self.ringWidth)
-            if let s = memory.snapshot {
-                // 进度弧要 trim，而 trim 之后就不再是 InsettableShape 了，
-                // 所以先 inset 半个线宽再 trim，才与上面那圈同心同径
-                Circle().inset(by: Self.ringWidth / 2)
-                    .trim(from: 0, to: min(1, s.usedPercent / 100))
-                    .stroke(s.loadColor, style: StrokeStyle(lineWidth: Self.ringWidth, lineCap: .round))
-                    .rotationEffect(.degrees(-90))   // 从 12 点方向顺时针走
-                Text("\(Int(s.usedPercent.rounded()))")
-                    .font(.system(size: 9, weight: .semibold, design: .rounded))
-                    .foregroundColor(.white.opacity(0.9))
-                    .minimumScaleFactor(0.7)   // 100 三位数时縮进环心
-            } else {
-                Text("--")
-                    .font(.system(size: 9, weight: .semibold, design: .rounded))
-                    .foregroundColor(.white.opacity(0.35))
-            }
-        }
-        .frame(width: 21, height: 21)
-    }
+    private var memorySlot: some View { MemoryBarSlot(snapshot: memory.snapshot) }
 
     /// 侧栏时钟（大梁老师 2026-08-04）：只显 `HH:mm`，时区在设置里选。
     ///
@@ -204,7 +183,7 @@ struct CollapsedSlotsView: View {
     /// 等宽数字（`.monospacedDigit`）：不加的话分钟从 1 跳到 11 整串会左右抖
     private var clockSlot: some View {
         Text(ClockFormatter.text(for: now, zone: settings.clockZone.timeZone))
-            .font(.system(size: 13, weight: .medium, design: .rounded).monospacedDigit())
+            .font(NotchSlot.clockFont)
             .foregroundColor(.white.opacity(0.92))
             .frame(width: NotchSlot.clockWidth)
     }
@@ -236,6 +215,77 @@ struct CollapsedSlotsView: View {
                     .font(.system(size: 12.5, weight: .semibold, design: .rounded))
                     .foregroundColor(.white.opacity(0.35))
             }
+        }
+    }
+}
+
+/// 外接屏假刘海里的槽位排法（真实刘海与设置页预览共用，改排法只改这一处）。
+///
+/// 方案 D（大梁老师 2026-12-10 定）：左槽贴左、右槽贴右，离两侧壁等距；
+/// 两侧都开时一粒淡点分隔，**压在刘海正中**——用 ZStack 叠而不是 HStack 里夹两个 Spacer，
+/// 后者把剩余空间平分给两个 Spacer，内存（39pt）与天气（约 45pt）宽度不同，点会偏离中线。
+/// 只开一侧时内容居中
+struct InsideSlotsRow<Content: View>: View {
+    let left: NotchSlot
+    let right: NotchSlot
+    let size: CGSize
+    @ViewBuilder let content: (NotchSlot) -> Content
+
+    /// 内容到刘海左右边缘的距离：让开顶角直壁（cornerInset 6）后再留 9pt
+    static var edgeInset: CGFloat { NotchSlot.cornerInset + 9 }
+
+    var body: some View {
+        Group {
+            if left != .none && right != .none {
+                ZStack {
+                    Circle().fill(Color.white.opacity(0.22)).frame(width: 3, height: 3)
+                    HStack(spacing: 0) {
+                        content(left)
+                        Spacer(minLength: 0)
+                        content(right)
+                    }
+                    .padding(.horizontal, Self.edgeInset)
+                }
+            } else if left != .none {
+                content(left)
+            } else if right != .none {
+                content(right)
+            }
+        }
+        .frame(width: size.width, height: size.height)
+    }
+}
+
+/// 内存槽位：细进度条 + 占用数字（大梁老师 2026-12-11 选 C 方案，替换原来的圆环）。
+/// 条色随占用压力变（60 橙、85 红），数字恒白。收起态与设置页预览共用这一个视图。
+///
+/// 数字框定宽 17pt：12pt 半粗等宽下两位数实测 16.2pt，「100」要 24.4pt，
+/// 靠 `minimumScaleFactor` 缩进框里——否则整体 18+4+24.4 = 46pt，超出右槽可用的 42pt、顶到圆角直壁。
+/// 定宽还有一层好处：数字位数变化时进度条不会左右挪
+struct MemoryBarSlot: View {
+    let snapshot: MemorySnapshot?
+
+    static let barWidth: CGFloat = 18
+    static let numberWidth: CGFloat = 17
+    static let spacing: CGFloat = 4
+    static var width: CGFloat { barWidth + spacing + numberWidth }
+
+    var body: some View {
+        HStack(spacing: Self.spacing) {
+            ZStack(alignment: .leading) {
+                Capsule().fill(Color.white.opacity(0.18))
+                if let s = snapshot {
+                    Capsule().fill(s.loadColor)
+                        .frame(width: Self.barWidth * min(1, max(0, s.usedPercent / 100)))
+                }
+            }
+            .frame(width: Self.barWidth, height: 5)
+            Text(snapshot.map { "\(Int($0.usedPercent.rounded()))" } ?? "--")
+                .font(.system(size: 12, weight: .semibold, design: .rounded).monospacedDigit())
+                .foregroundColor(.white.opacity(snapshot == nil ? 0.35 : 0.92))
+                .lineLimit(1)
+                .minimumScaleFactor(0.65)
+                .frame(width: Self.numberWidth, alignment: .leading)
         }
     }
 }

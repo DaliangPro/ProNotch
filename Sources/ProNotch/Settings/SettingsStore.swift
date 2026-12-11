@@ -44,7 +44,7 @@ final class SettingsStore: ObservableObject {
     }
 
     // MARK: - 收起态刘海两侧功能区
-    /// 左/右功能区内容（none 关闭该侧）；变更即持久化并通知刘海窗口调整收起态宽度
+    /// 内置屏（真刘海）左/右功能区内容（none 关闭该侧）；变更即持久化并通知刘海窗口调整收起态宽度
     @Published var leftSlot: NotchSlot {
         didSet {
             UserDefaults.standard.set(leftSlot.rawValue, forKey: PrefKey.notchLeftSlot)
@@ -59,14 +59,40 @@ final class SettingsStore: ObservableObject {
                 name: .proNotchSlotSettingsChanged, object: nil)
         }
     }
+    /// 外接屏（假刘海）的左/右槽位，与内置屏（上面的 leftSlot/rightSlot）各管各的
+    ///（大梁老师 2026-12-10：有些信息只想放在某一块屏上，不要两块屏必须同步）。
+    /// 首次读取时沿用内置屏的选择，升级后两块屏显示的东西不变
+    @Published var externalLeftSlot: NotchSlot {
+        didSet {
+            UserDefaults.standard.set(externalLeftSlot.rawValue, forKey: PrefKey.notchExternalLeftSlot)
+            NotificationCenter.default.post(
+                name: .proNotchSlotSettingsChanged, object: nil)
+        }
+    }
+    @Published var externalRightSlot: NotchSlot {
+        didSet {
+            UserDefaults.standard.set(externalRightSlot.rawValue, forKey: PrefKey.notchExternalRightSlot)
+            NotificationCenter.default.post(
+                name: .proNotchSlotSettingsChanged, object: nil)
+        }
+    }
+
+    /// 某类屏的左右槽位：inside = 外接屏假刘海（内容收进刘海里），否则为内置屏
+    func slots(inside: Bool) -> (left: NotchSlot, right: NotchSlot) {
+        inside ? (externalLeftSlot, externalRightSlot) : (leftSlot, rightSlot)
+    }
+
+    /// 该类屏任一侧开启即认为功能区激活
+    func sideSlotsActive(inside: Bool) -> Bool {
+        let s = slots(inside: inside)
+        return s.left != .none || s.right != .none
+    }
+
     /// 时钟槽位显示哪个时区（大梁老师 2026-08-04）。默认跟随系统
     @Published var clockZone: ClockZone {
         didSet { UserDefaults.standard.set(clockZone.rawValue, forKey: PrefKey.clockZone) }
     }
 
-    /// 任一侧开启即认为功能区激活（收起态黑条加宽保持左右对称，
-    /// 只开一侧时另一侧留黑——形状必须以物理刘海为中心，不能不对称）
-    var sideSlotsActive: Bool { leftSlot != .none || rightSlot != .none }
 
     // MARK: - 恶劣天气预警
     /// 预警总开关（默认开）。关闭即停 AppDelegate 的 900 秒兜底定时器——
@@ -419,8 +445,22 @@ final class SettingsStore: ObservableObject {
         showUsageInMenuBar = UserDefaults.standard.bool(forKey: PrefKey.showUsageInMenuBar)
         menuBarAgents = UserDefaults.standard.stringArray(forKey: PrefKey.menuBarAgents)
             .map { Set($0.compactMap(AgentKind.init(rawValue:))) } ?? Set(AgentKind.allCases)
-        leftSlot = NotchSlot(rawValue: UserDefaults.standard.string(forKey: PrefKey.notchLeftSlot) ?? "") ?? .memory
-        rightSlot = NotchSlot(rawValue: UserDefaults.standard.string(forKey: PrefKey.notchRightSlot) ?? "") ?? .weather
+        let builtInLeft = NotchSlot(rawValue: UserDefaults.standard.string(forKey: PrefKey.notchLeftSlot) ?? "") ?? .memory
+        let builtInRight = NotchSlot(rawValue: UserDefaults.standard.string(forKey: PrefKey.notchRightSlot) ?? "") ?? .weather
+        leftSlot = builtInLeft
+        rightSlot = builtInRight
+        // 外接屏没存过值时沿用内置屏的选择，并**当场落盘**：
+        // 不落盘的话，之后改内置屏、下次启动外接屏会跟着变，又回到「必须同步」
+        //（只在完全没有存值时写：离屏渲染用 -notchExternalLeftSlot 之类的启动参数覆盖时，不能把参数值写进用户设置）
+        func external(_ key: String, fallback: NotchSlot) -> NotchSlot {
+            if let saved = UserDefaults.standard.string(forKey: key).flatMap(NotchSlot.init(rawValue:)) {
+                return saved
+            }
+            UserDefaults.standard.set(fallback.rawValue, forKey: key)
+            return fallback
+        }
+        externalLeftSlot = external(PrefKey.notchExternalLeftSlot, fallback: builtInLeft)
+        externalRightSlot = external(PrefKey.notchExternalRightSlot, fallback: builtInRight)
         clockZone = ClockZone.from(UserDefaults.standard.string(forKey: PrefKey.clockZone))
         // 时钟卡默认关：老用户升级上来组件页不该凭空多一张卡
         clockWidgetEnabled = UserDefaults.standard.object(forKey: PrefKey.clockWidgetEnabled) as? Bool ?? false

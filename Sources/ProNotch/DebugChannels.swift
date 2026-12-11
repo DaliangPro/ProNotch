@@ -303,10 +303,14 @@ extension AppDelegate {
         var index = 0
         // 收起态渲染：黑形状在灰底上才看得见，独立 vm（不展开）跑真实容器视图
         func renderCollapsed() {
-            let cvm = NotchViewModel(notchRect: CGRect(x: 380, y: 0, width: 200, height: 38))
+            // -notchVirtual：按外接屏假刘海渲染（160×24、槽位内容收进刘海里）
+            let virtual = CommandLine.arguments.contains("-notchVirtual")
+            let cvm = NotchViewModel(notchRect: virtual ? CGRect(x: 400, y: 0, width: 160, height: 24)
+                                                        : CGRect(x: 380, y: 0, width: 200, height: 38),
+                                     slotsInside: virtual)
             // 渲染实例没有 NotchWindowController 的设置联动，这里手动同步一次
             // （可用 -notchLeftSlot none -notchRightSlot none 参数验证「两侧全关」形态）
-            cvm.sideSlotsActive = self.env.settings.sideSlotsActive
+            cvm.sideSlotsActive = self.env.settings.sideSlotsActive(inside: virtual)
             cvm.sideSlotWidth = NotchSlot.fixedSideWidth
             // -notchSlotBusy：把 Agent 槽位置成「工作中」再渲染。
             // 工作状态只由 hook 回调置入，不造一个的话快照永远只拍得到空闲态

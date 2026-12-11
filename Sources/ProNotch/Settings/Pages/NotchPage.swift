@@ -9,22 +9,57 @@ struct NotchPage: View {
     @State private var cityPopover = false
     @State private var locationGranted = true
     @State private var axGranted = true
+    /// 左/右两行正在改哪类屏的槽位。只有外接屏在用时直接落到外接屏
+    @State private var editingExternal = false
+
+    /// 左/右两行绑到当前所选屏幕那一套槽位上
+    private var leftBinding: Binding<NotchSlot> {
+        editingExternal ? $settings.externalLeftSlot : $settings.leftSlot
+    }
+    private var rightBinding: Binding<NotchSlot> {
+        editingExternal ? $settings.externalRightSlot : $settings.rightSlot
+    }
+    private var anyClockSlot: Bool {
+        [settings.leftSlot, settings.rightSlot, settings.externalLeftSlot, settings.externalRightSlot]
+            .contains(.clock)
+    }
+
+    /// 只剩一类屏时，左/右两行必须落到那一类上（否则改了看不见效果）
+    private func syncEditingScreen() {
+        let kinds = screenKinds
+        if !kinds.builtIn { editingExternal = true }
+        if kinds.external == nil { editingExternal = false }
+    }
+
+    private var screenKinds: (builtIn: Bool, external: CGSize?) {
+        NotchGeometry.screenKinds(for: settings.notchScreenMode)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             PageTitle(title: "刘海设置")
 
             SettingsCard {
-                NotchPreview().padding(.horizontal, 14).padding(.top, 16).padding(.bottom, 14)
+                NotchPreview(editingExternal: $editingExternal)
+                    .padding(.horizontal, 14).padding(.top, 16).padding(.bottom, 14)
+                // 内置屏、外接屏各一套槽位（大梁老师 2026-12-10：信息可以只放在某一块屏上）。
+                // 两类屏都在用时才出现这一行；只有一类时下面两行就是改那一类
+                if screenKinds.builtIn && screenKinds.external != nil {
+                    CardDivider()
+                    SettingsRow(title: "设置哪块屏") {
+                        SegmentedPicker(options: [false, true], title: { $0 ? "外接屏" : "内置屏" },
+                                        selection: $editingExternal)
+                    }
+                }
                 CardDivider()
                 SettingsRow(title: "左侧") {
-                    SegmentedPicker(options: NotchSlot.allCases, title: { $0.title }, selection: $settings.leftSlot)
+                    SegmentedPicker(options: NotchSlot.allCases, title: { $0.title }, selection: leftBinding)
                 }
                 CardDivider()
                 SettingsRow(title: "右侧") {
-                    SegmentedPicker(options: NotchSlot.allCases, title: { $0.title }, selection: $settings.rightSlot)
+                    SegmentedPicker(options: NotchSlot.allCases, title: { $0.title }, selection: rightBinding)
                 }
-                if settings.leftSlot == .clock || settings.rightSlot == .clock {
+                if anyClockSlot {
                     CardDivider()
                     SettingsRow(title: "时区") {
                         PopupMenu(label: settings.clockZone.title) {
@@ -121,7 +156,11 @@ struct NotchPage: View {
                 }
             }
         }
-        .onAppear(perform: refreshPermissions)
+        .onAppear {
+            refreshPermissions()
+            syncEditingScreen()
+        }
+        .onChange(of: settings.notchScreenMode) { _, _ in syncEditingScreen() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             refreshPermissions()
         }

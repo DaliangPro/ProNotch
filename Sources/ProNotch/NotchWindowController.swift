@@ -18,7 +18,7 @@ final class NotchWindowController {
         let hasRealNotch = screen.safeAreaInsets.top > 0
         AppLog.window.info("屏幕就位，真实刘海: \(hasRealNotch ? "是" : "否（模拟热区）", privacy: .public)，刘海尺寸: \(Int(notchRect.width), privacy: .public)×\(Int(notchRect.height), privacy: .public)")
 
-        viewModel = NotchViewModel(notchRect: notchRect)
+        viewModel = NotchViewModel(notchRect: notchRect, slotsInside: !hasRealNotch)
         // 窗口 frame 固定为展开尺寸，永不调整；收起时对鼠标隐形
         panel = NotchPanel(frame: viewModel.windowFrame)
         panel.ignoresMouseEvents = true
@@ -39,14 +39,14 @@ final class NotchWindowController {
         }
         // 两侧功能区开关随设置联动：只切换「有没有槽位」影响的悬停热区与黑条对称展宽。
         // 单侧宽度恒为 `fixedSideWidth`，不随选哪个槽位/哪家 Agent 变（大梁老师定：刘海宽度恒定）
-        viewModel.sideSlotsActive = settingsStore.sideSlotsActive
+        viewModel.sideSlotsActive = settingsStore.sideSlotsActive(inside: viewModel.slotsInside)
         viewModel.sideSlotWidth = NotchSlot.fixedSideWidth
         slotObserver = NotificationCenter.default.addObserver(
             forName: .proNotchSlotSettingsChanged,
             object: nil, queue: .main) { [weak viewModel, weak settingsStore] _ in
             Task { @MainActor in
                 guard let vm = viewModel, let settings = settingsStore else { return }
-                vm.sideSlotsActive = settings.sideSlotsActive
+                vm.sideSlotsActive = settings.sideSlotsActive(inside: vm.slotsInside)
             }
         }
         viewModel.startMouseTracking()
