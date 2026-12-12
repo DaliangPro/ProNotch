@@ -1,4 +1,5 @@
 import AppKit
+import NaturalLanguage
 
 /// 译文原位排版渲染：拿原图、OCR 出的文字块与对应译文，产出「盖住原文、写上译文」的新图。
 ///
@@ -27,7 +28,11 @@ enum TranslationRenderer {
     /// - 含保留词时，普通词≥2 视为「自然语言句子里嵌了产品名」→ 整句送翻，产品名交翻译引擎按语义保留
     ///   （如 "Here is your GitHub sudo authentication code"）；普通词≤1 视为代码/标识符 → 整体保留
     ///   （如 "import NaturalLanguage"）。
-    nonisolated static func latinFragNeedsTranslation(_ frag: String) -> Bool {
+    ///
+    /// `shouting`＝所在块整行全大写（漫画对白、海报标题的写法，如 "WHAT ARE YOU DOING HERE?"）：
+    /// 这时全大写词就是普通词，不能再当缩写保留——否则整句被判成「全是缩写」一个都不送，
+    /// 用户只看到「没有需要翻译的内容」（2026-12-11 日志里一天二十多次，样本实测复现）
+    nonisolated static func latinFragNeedsTranslation(_ frag: String, shouting: Bool = false) -> Bool {
         let f = frag.trimmingCharacters(in: .whitespaces)
         guard f.count >= 2 else { return false }
         var plain = 0, reserved = 0
@@ -36,8 +41,8 @@ enum TranslationRenderer {
             if w.count < 2 { continue }                                                  // 单字母(a/I)忽略
             if brandKeep.contains(w.lowercased())                                         // 产品/品牌/技术名
                 || w.contains("_")                                                       // snake_case
-                || w.range(of: "^[A-Z]{2,}$", options: .regularExpression) != nil        // 全大写缩写/常量
-                || Array(w).dropFirst().contains(where: { $0.isUppercase }) {            // 驼峰
+                || (!shouting && w.range(of: "^[A-Z]{2,}$", options: .regularExpression) != nil)   // 全大写缩写/常量
+                || (!shouting && Array(w).dropFirst().contains(where: { $0.isUppercase })) {   // 驼峰（全大写行里没有驼峰）
                 reserved += 1
             } else {
                 plain += 1
@@ -60,21 +65,51 @@ enum TranslationRenderer {
         return "zh"
     }
 
+    /// 字母短语：词内可夹撇号（Today's、don’t），词间单空格相连。撇号原先会把 "Today's special"
+    /// 劈成 "Today" 与 "s special" 两段分头送翻
+    nonisolated static let latinPhrasePattern =
+        "[\\p{Latin}\\p{Cyrillic}]+(?:['’][\\p{Latin}\\p{Cyrillic}]+)*(?: [\\p{Latin}\\p{Cyrillic}]+(?:['’][\\p{Latin}\\p{Cyrillic}]+)*)*"
+
+    /// 整块是「全大写写法」：没有小写拉丁字母，且至少两个 ≥2 字母的全大写词。
+    /// 单个全大写词（OK、API 这类按钮/缩写）不算，照旧当缩写保留
+    nonisolated static func isShouting(_ text: String) -> Bool {
+        guard text.range(of: "\\p{Ll}", options: .regularExpression) == nil,
+              let re = try? NSRegularExpression(pattern: "\\b\\p{Lu}{2,}\\b") else { return false }
+        return re.numberOfMatches(in: text, range: NSRange(location: 0, length: (text as NSString).length)) >= 2
+    }
+
+    /// 选区整体是不是日文：得有假名，且语种识别在中日之间判给日文。
+    /// 只看「有没有假名」不够——中文界面里夹一句日文，会让整屏中文都被送去中译中
+    nonisolated static func selectionIsJapanese(_ texts: [String]) -> Bool {
+        let joined = texts.joined(separator: "\n")
+        guard joined.range(of: "[\\p{Hiragana}\\p{Katakana}]", options: .regularExpression) != nil else { return false }
+        let recognizer = NLLanguageRecognizer()
+        recognizer.languageConstraints = [.japanese, .simplifiedChinese, .traditionalChinese]
+        recognizer.processString(joined)
+        let h = recognizer.languageHypotheses(withMaximum: 3)
+        return (h[.japanese] ?? 0) >= max(h[.simplifiedChinese] ?? 0, h[.traditionalChinese] ?? 0)
+    }
+
     /// 从块文本里抠出「非目标语言」的待翻片段（位置+原文，按位置升序）。两路：
     /// - 字母文字（拉丁/西里尔）：仅目标是中日韩时抠（标识符/英文短语，如 "import NaturalLanguage"、"status=200"），
     ///   产品名/缩写/代码值按上面规则保留；目标本身是字母语言时不动，免得把代码和专名也翻了；
     /// - 中日韩：按片段语种判断，与目标不同才抠——目标中文时日文/韩文要翻、中文原样保留，目标英文时全抠。
     /// 只送这些片段、不送整块——避免中文长句拖慢/中译中被拒。
-    nonisolated static func translatableFragments(in text: String, targetLang: String) -> [(range: NSRange, text: String)] {
+    ///
+    /// `selectionIsJapanese`：整个选区判定为日文（见 `selectionIsJapanese(_:)`）。日文里只有汉字的行
+    ///（「東京大学医学部」「季節限定」）单看一行分不出中日，原先按「本行有没有假名」判，这类行全被当中文跳过
+    nonisolated static func translatableFragments(in text: String, targetLang: String,
+                                                  selectionIsJapanese: Bool = false) -> [(range: NSRange, text: String)] {
         let target = String(targetLang.prefix(2))
         let ns = text as NSString
         let all = NSRange(location: 0, length: ns.length)
         var result: [(range: NSRange, text: String)] = []
+        let shouting = isShouting(text)
         // 字母分支只抠「纯字母词／空格连接的字母短语」（import NaturalLanguage、Read a file、looksTranslatable）；
         // 含数字的代码值/版本号（status=200、v1.6.0）不匹配此模式，天然留在原文——再靠「紧邻的下一字符是数字或 =」
         // 兜掉 status 这种「字母紧贴代码值」的前缀，避免把 status 单独抠去翻成「状态=200」。
         if ["zh", "ja", "ko"].contains(target),
-           let re = try? NSRegularExpression(pattern: "[\\p{Latin}\\p{Cyrillic}]+(?: [\\p{Latin}\\p{Cyrillic}]+)*") {
+           let re = try? NSRegularExpression(pattern: latinPhrasePattern) {
             re.enumerateMatches(in: text, range: all) { m, _, _ in
                 guard let m else { return }
                 let end = m.range.location + m.range.length
@@ -83,11 +118,12 @@ enum TranslationRenderer {
                     if next == "=" || next.range(of: "^[0-9]$", options: .regularExpression) != nil { return }
                 }
                 let frag = ns.substring(with: m.range)
-                if latinFragNeedsTranslation(frag) { result.append((range: m.range, text: frag)) }
+                if latinFragNeedsTranslation(frag, shouting: shouting) { result.append((range: m.range, text: frag)) }
             }
         }
         // 中日韩片段：语种与目标不同才送翻
-        let hasKana = text.range(of: "[\\p{Hiragana}\\p{Katakana}]", options: .regularExpression) != nil
+        let hasKana = selectionIsJapanese
+            || text.range(of: "[\\p{Hiragana}\\p{Katakana}]", options: .regularExpression) != nil
         for pattern in cjkRunPatterns {
             guard let re = try? NSRegularExpression(pattern: pattern) else { continue }
             re.enumerateMatches(in: text, range: all) { m, _, _ in

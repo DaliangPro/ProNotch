@@ -3106,7 +3106,10 @@ final class ScreenshotOverlayView: NSView, NSTextViewDelegate {
             let targetCode = SystemTranslator.languageCode(for: lang)
             // 只抠出每块里「非目标语言」的片段送翻（中文页面就是抠英文/日文/韩文），中文原样保留、译文就地填回。
             // 送翻量从「整块中文长句」骤降到「零星外文片段」——AI 秒回不再超时，系统翻译也不再中译中被拒。
-            let blockFrags = blocks.map { TranslationRenderer.translatableFragments(in: $0.text, targetLang: targetCode) }
+            let japanese = TranslationRenderer.selectionIsJapanese(blocks.map(\.text))   // 纯汉字行随整个选区定中日
+            let blockFrags = blocks.map {
+                TranslationRenderer.translatableFragments(in: $0.text, targetLang: targetCode, selectionIsJapanese: japanese)
+            }
             var uniqueList: [String] = []
             var seen = Set<String>()
             for frags in blockFrags {

@@ -54,6 +54,49 @@ final class TranslationRendererTests: XCTestCase {
         XCTAssertEqual(kanjiOnly.map(\.text), ["設定", "ボタンを押す"])
     }
 
+    // MARK: - 2026-12-11「翻译不全」三处漏抠（样本实测复现）
+
+    func test抠片段_全大写对白整句送翻() {
+        // 漫画对白/海报标题全大写：原先每个词都被当缩写保留，整屏「没有需要翻译的内容」
+        XCTAssertEqual(TranslationRenderer.translatableFragments(
+            in: "WHAT ARE YOU DOING HERE?", targetLang: "zh-Hans").map(\.text), ["WHAT ARE YOU DOING HERE"])
+        XCTAssertEqual(TranslationRenderer.translatableFragments(
+            in: "I TOLD YOU TO RUN!", targetLang: "zh-Hans").map(\.text), ["I TOLD YOU TO RUN"])
+        XCTAssertEqual(TranslationRenderer.translatableFragments(
+            in: "BIG SUMMER SALE", targetLang: "zh-Hans").map(\.text), ["BIG SUMMER SALE"])
+    }
+
+    func test抠片段_单个全大写缩写与混排缩写照旧保留() {
+        XCTAssertTrue(TranslationRenderer.translatableFragments(in: "API", targetLang: "zh-Hans").isEmpty)
+        XCTAssertTrue(TranslationRenderer.translatableFragments(in: "点 OK 继续", targetLang: "zh-Hans").isEmpty)
+        // 有小写的行不算全大写写法：里面的缩写仍按缩写对待
+        XCTAssertFalse(TranslationRenderer.isShouting("Call the API via HTTP"))
+        XCTAssertTrue(TranslationRenderer.isShouting("WAIT... WHAT?!"))
+    }
+
+    func test抠片段_撇号不劈开英文短语() {
+        XCTAssertEqual(TranslationRenderer.translatableFragments(
+            in: "Today's special", targetLang: "zh-Hans").map(\.text), ["Today's special"])
+        XCTAssertEqual(TranslationRenderer.translatableFragments(
+            in: "don’t stop", targetLang: "zh-Hans").map(\.text), ["don’t stop"])
+    }
+
+    func test抠片段_日文选区里纯汉字行也送翻() {
+        let lines = ["東京大学医学部", "に行きました"]
+        XCTAssertTrue(TranslationRenderer.selectionIsJapanese(lines))
+        XCTAssertEqual(TranslationRenderer.translatableFragments(
+            in: "東京大学医学部", targetLang: "zh-Hans", selectionIsJapanese: true).map(\.text), ["東京大学医学部"])
+        // 不知道整体是日文时，单行纯汉字仍按中文放过（中文界面不能被送去中译中）
+        XCTAssertTrue(TranslationRenderer.translatableFragments(in: "東京大学医学部", targetLang: "zh-Hans").isEmpty)
+    }
+
+    func test选区语种_中文界面夹一句日文不算日文() {
+        XCTAssertFalse(TranslationRenderer.selectionIsJapanese(
+            ["设置", "通用", "显示与亮度", "打开自动更新以获取最新功能", "日本語：こんにちは"]))
+        XCTAssertFalse(TranslationRenderer.selectionIsJapanese(["设置", "通用"]))   // 没有假名
+        XCTAssertTrue(TranslationRenderer.selectionIsJapanese(["本日の特別メニュー", "季節限定"]))
+    }
+
     func test抠片段_目标中文时韩文送翻中文保留() {
         let frags = TranslationRenderer.translatableFragments(
             in: "中文说明 안녕하세요 세계", targetLang: "zh-Hans")
