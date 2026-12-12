@@ -125,4 +125,47 @@ final class TextAnnoLayoutTests: XCTestCase {
         }
         return ink
     }
+
+    // MARK: - 点哪儿光标在哪儿（大梁老师 2026-12-11：点击位置与输入框错位）
+
+    /// 照 makeField 的配置搭一个真实 NSTextView 放进父视图，量光标（空文字的插入行）落在父视图哪里
+    private func caretRect(in boxRect: NSRect, fontSize: CGFloat) -> NSRect {
+        let parent = NSView(frame: NSRect(x: 0, y: 0, width: 1200, height: 800))
+        let tv = NSTextView(frame: boxRect)
+        tv.isHorizontallyResizable = false
+        tv.isVerticallyResizable = false
+        tv.font = TextAnnoLayout.font(fontSize)
+        tv.string = ""
+        tv.textContainerInset = NSSize(width: TextAnnoLayout.padX, height: TextAnnoLayout.padY)
+        tv.textContainer?.lineFragmentPadding = 0
+        tv.textContainer?.widthTracksTextView = false
+        tv.textContainer?.containerSize = NSSize(width: TextAnnoLayout.maxWidth(for: fontSize) - TextAnnoLayout.padX * 2,
+                                                 height: .greatestFiniteMagnitude)
+        parent.addSubview(tv)
+        let lm = tv.layoutManager!
+        lm.ensureLayout(for: tv.textContainer!)
+        var line = lm.extraLineFragmentRect
+        line.origin.x += tv.textContainerOrigin.x
+        line.origin.y += tv.textContainerOrigin.y
+        line.size.width = 1
+        return tv.convert(line, to: parent)
+    }
+
+    func test新建文字光标落在点击处() {
+        let click = NSPoint(x: 400, y: 300)
+        for fs in TextOptionsBar.sizes {
+            let caret = caretRect(in: TextAnnoLayout.rect(forClick: click, fontSize: fs), fontSize: fs)
+            XCTAssertEqual(caret.minX, click.x, accuracy: 0.5, "\(fs)pt 光标左缘应在点击 x")
+            XCTAssertEqual(caret.midY, click.y, accuracy: 1, "\(fs)pt 光标竖向中线应在点击 y")
+        }
+    }
+
+    func test旧锚点确实错位() {
+        // 旧实现：点击点＝整框左上角。留这条对照，说明上面那条不是碰巧过的
+        let click = NSPoint(x: 400, y: 300), fs: CGFloat = 18
+        let sz = TextAnnoLayout.size("", fontSize: fs)
+        let caret = caretRect(in: NSRect(x: click.x, y: click.y - sz.height, width: sz.width, height: sz.height), fontSize: fs)
+        XCTAssertGreaterThan(caret.minX - click.x, 5)
+        XCTAssertGreaterThan(click.y - caret.midY, 10)
+    }
 }

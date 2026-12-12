@@ -60,6 +60,22 @@ enum TextAnnoLayout {
                       height: ceil(bound.height) + 1 + padY * 2)
     }
 
+    /// 首行行高：与输入框（NSTextView 默认排版）同源，光标就是这么高
+    static func lineHeight(_ fontSize: CGFloat) -> CGFloat {
+        NSLayoutManager().defaultLineHeight(for: font(fontSize))
+    }
+
+    /// 点击处新建文字时的整框位置：光标左缘＝点击 x，首行竖向中线＝点击 y，点哪儿光标就在哪儿闪。
+    ///
+    /// 由来（大梁老师 2026-12-11：「点击位置和实际出现的输入框位置总是错位」）：旧实现把点击点当整框
+    /// 左上角，可框内还有内边距（左 10、上 7）和一整行字高，光标于是总落在点击处右下方
+    /// （18pt 时右 10、下 18 左右，字号越大偏得越多）
+    static func rect(forClick pt: NSPoint, fontSize: CGFloat) -> NSRect {
+        let sz = size("", fontSize: fontSize)
+        let top = pt.y + padY + lineHeight(fontSize) / 2
+        return NSRect(x: pt.x - padX, y: top - sz.height, width: sz.width, height: sz.height)
+    }
+
     /// 画字（屏上与导出共用）。传入整框，内部自己去掉内边距
     static func draw(_ text: String, in rect: NSRect, fontSize: CGFloat, color: NSColor) {
         guard !text.isEmpty else { return }

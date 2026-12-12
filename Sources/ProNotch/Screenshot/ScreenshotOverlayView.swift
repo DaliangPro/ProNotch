@@ -1235,8 +1235,7 @@ final class ScreenshotOverlayView: NSView, NSTextViewDelegate {
             } else if let sel = selection, sel.contains(pt) {   // 只在选区内新建文字：选区外点击不响应（大梁老师 2026-09-09）
                 selected = nil
                 record()
-                let size = TextAnnoLayout.size("", fontSize: textFontSize)
-                texts.append(TextAnno(rect: NSRect(x: pt.x, y: pt.y - size.height, width: size.width, height: size.height),
+                texts.append(TextAnno(rect: TextAnnoLayout.rect(forClick: pt, fontSize: textFontSize),
                                       text: "", colorHex: textColorHex, fontSize: textFontSize))
                 startTextEdit(texts.count - 1)
             }
