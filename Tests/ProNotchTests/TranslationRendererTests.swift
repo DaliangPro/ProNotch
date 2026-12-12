@@ -1,4 +1,5 @@
 import XCTest
+import AppKit
 @testable import ProNotch
 
 /// 译文原位渲染的判定规则：抠错片段会把代码/产品名送去翻译（"import NaturalLanguage"
@@ -166,5 +167,54 @@ final class TranslationRendererTests: XCTestCase {
         XCTAssertEqual(c.blueComponent, 0.8, accuracy: 0.03)
         // 该底色偏暗 → 文字应取白（框内无文字像素时退回对比色）
         XCTAssertEqual(TranslationRenderer.textColor(image, CGRect(x: 0, y: 0, width: 1, height: 1), bg: bg), .white)
+    }
+
+    // MARK: - 译图渲染（2026-12-11 实机自检翻出的三处）
+
+    func test重叠的上下两行从中线切开() {
+        let upper = NSRect(x: 0, y: 285, width: 572, height: 91)    // Today's special
+        let lower = NSRect(x: -60, y: 206, width: 847, height: 113) // fresh coffee and cake（顶到 319，压进上一行）
+        let out = TranslationRenderer.separateOverlaps([upper, lower])
+        XCTAssertEqual(out[0].minY, out[1].maxY, accuracy: 0.01)
+        XCTAssertEqual(out[0].maxY, upper.maxY)
+        XCTAssertEqual(out[1].minY, lower.minY)
+        // 竖排列、不重叠的框原样不动
+        let cols = [NSRect(x: 100, y: 0, width: 60, height: 400), NSRect(x: 130, y: 0, width: 60, height: 400)]
+        XCTAssertEqual(TranslationRenderer.separateOverlaps(cols), cols)
+    }
+
+    func test竖排框译文不越出列() {
+        let size = NSSize(width: 300, height: 600)
+        let col = NSRect(x: 120, y: 50, width: 60, height: 500)
+        let img = NSImage(size: size)
+        img.lockFocus()
+        NSColor.white.setFill(); NSRect(origin: .zero, size: size).fill()
+        TranslationRenderer.drawFitted("真是难以置信", in: col, textColor: .black)
+        img.unlockFocus()
+        let rep = NSBitmapImageRep(data: img.tiffRepresentation!)!
+        var inside = 0, outside = 0
+        for x in 0..<rep.pixelsWide { for y in 0..<rep.pixelsHigh {
+            guard (rep.colorAt(x: x, y: y)?.brightnessComponent ?? 1) < 0.5 else { continue }
+            let pt = NSPoint(x: CGFloat(x) * size.width / CGFloat(rep.pixelsWide),
+                             y: size.height - CGFloat(y) * size.height / CGFloat(rep.pixelsHigh))
+            if col.insetBy(dx: -4, dy: -4).contains(pt) { inside += 1 } else { outside += 1 }
+        } }
+        XCTAssertGreaterThan(inside, 200, "竖排译文应写在列内")
+        XCTAssertEqual(outside, 0, "竖排译文不能横穿出列")
+    }
+
+    func test译文与原文相同的块不重画() {
+        let size = NSSize(width: 200, height: 100)
+        let base = NSImage(size: size)
+        base.lockFocus()
+        NSColor.gray.setFill(); NSRect(origin: .zero, size: size).fill()
+        NSColor.white.setFill(); NSRect(x: 40, y: 30, width: 120, height: 40).fill()
+        base.unlockFocus()
+        let cg = base.cgImage(forProposedRect: nil, context: nil, hints: nil)!
+        let box = CGRect(x: 0.2, y: 0.3, width: 0.6, height: 0.4)
+        let out = TranslationRenderer.renderTranslated(base: cg, size: size, blocks: [("FFFF", box)], translations: ["FFFF"])
+        let a = NSBitmapImageRep(data: base.tiffRepresentation!)!, b = NSBitmapImageRep(data: out.tiffRepresentation!)!
+        XCTAssertEqual(a.colorAt(x: 100, y: 50)?.brightnessComponent ?? 0, b.colorAt(x: 100, y: 50)?.brightnessComponent ?? 1, accuracy: 0.02)
+        XCTAssertEqual(a.colorAt(x: 60, y: 45)?.brightnessComponent ?? 0, b.colorAt(x: 60, y: 45)?.brightnessComponent ?? 1, accuracy: 0.02)
     }
 }

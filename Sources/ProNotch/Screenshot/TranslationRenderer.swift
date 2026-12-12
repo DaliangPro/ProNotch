@@ -160,20 +160,56 @@ enum TranslationRenderer {
         let img = NSImage(size: size)
         img.lockFocus()
         NSImage(cgImage: base, size: size).draw(in: NSRect(origin: .zero, size: size))   // 原图作底，背景原样保留
-        for (i, b) in blocks.enumerated() {
-            guard i < translations.count, !translations[i].isEmpty else { continue }
-            let rect = NSRect(x: b.box.minX * size.width, y: b.box.minY * size.height,
-                              width: b.box.width * size.width, height: b.box.height * size.height)
-            let bg = dominantBg(base, b.box)         // 框内众数色＝真实背景，纯色背景下填充块完全融入、不露框
-            bg.setFill()
-            NSBezierPath(rect: rect.insetBy(dx: -1.5, dy: -1.5)).fill()
-            drawFitted(translations[i], in: rect, textColor: textColor(base, b.box, bg: bg))
+        let boxes = blocks.map { NSRect(x: $0.box.minX * size.width, y: $0.box.minY * size.height,
+                                        width: $0.box.width * size.width, height: $0.box.height * size.height) }
+        // 译文与原文一样（这块没有要翻的片段）就别动原图：重画只会丢原字体，识别错的字还会把原图盖坏
+        //（2026-12-11 实机自检：拟声词「ドドドド」被认成 FFFF，原样重画成灰底黑字 FFFF 盖住了原图）
+        let jobs = blocks.indices.filter {
+            $0 < translations.count && !translations[$0].isEmpty && translations[$0] != blocks[$0].text
         }
+        let textRects = separateOverlaps(boxes)
+        // 先统一铺底、再统一写字：相邻两行的框常有重叠（手写体的上下伸笔），边铺边写时
+        // 后一行的底色会盖掉前一行刚写的字（实机自检：「今日特供」被下一行削掉半截）
+        var colors: [Int: NSColor] = [:]
+        for i in jobs {
+            let bg = dominantBg(base, blocks[i].box)         // 框内众数色＝真实背景，纯色背景下填充块完全融入、不露框
+            colors[i] = textColor(base, blocks[i].box, bg: bg)
+            bg.setFill()
+            NSBezierPath(rect: boxes[i].insetBy(dx: -1.5, dy: -1.5)).fill()
+        }
+        for i in jobs { drawFitted(translations[i], in: textRects[i], textColor: colors[i] ?? .black) }
         img.unlockFocus()
         return img
     }
 
+    /// 竖排文字框（漫画对白一列一个框）：高远大于宽
+    static func isVertical(_ rect: NSRect) -> Bool { rect.height > rect.width * 2 }
+
+    /// 上下相邻、左右有交叠的两个横排框若竖向重叠，从重叠带中线切开，各写各的半边，译文不叠在一起
+    static func separateOverlaps(_ rects: [NSRect]) -> [NSRect] {
+        var out = rects
+        for i in rects.indices {
+            for j in rects.indices where j > i {
+                let a = rects[i], b = rects[j]
+                guard !isVertical(a), !isVertical(b), a.minX < b.maxX, b.minX < a.maxX,
+                      a.minY < b.maxY, b.minY < a.maxY else { continue }
+                let (upper, lower) = a.midY >= b.midY ? (i, j) : (j, i)
+                let mid = (max(a.minY, b.minY) + min(a.maxY, b.maxY)) / 2
+                let u = out[upper], l = out[lower]
+                let uMin = max(u.minY, mid), lMax = min(l.maxY, mid)
+                guard u.maxY - uMin > 4, lMax - l.minY > 4 else { continue }   // 互相包含这类怪框不切
+                out[upper] = NSRect(x: u.minX, y: uMin, width: u.width, height: u.maxY - uMin)
+                out[lower] = NSRect(x: l.minX, y: l.minY, width: l.width, height: lMax - l.minY)
+            }
+        }
+        return out
+    }
+
     static func drawFitted(_ text: String, in rect: NSRect, textColor: NSColor) {
+        if isVertical(rect), text.count > 1 {
+            drawVertical(text, in: rect, textColor: textColor)
+            return
+        }
         var fs = max(12, rect.height)                      // 贴合原文高度
         var attrs: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: fs), .foregroundColor: textColor]
         let w = (text as NSString).size(withAttributes: attrs).width
@@ -183,6 +219,21 @@ enum TranslationRenderer {
         }
         let th = (text as NSString).size(withAttributes: attrs).height
         (text as NSString).draw(at: NSPoint(x: rect.minX, y: rect.midY - th / 2), withAttributes: attrs)
+    }
+
+    /// 竖排框：译文也竖着从上往下写，一字一格，字号取「列宽」与「列高÷字数」的小者。
+    /// 原先按横排把字号定成框高（几百像素），译文成了横穿整个画面的巨字（2026-12-11 实机自检）
+    static func drawVertical(_ text: String, in rect: NSRect, textColor: NSColor) {
+        let chars = Array(text)
+        let fs = max(10, min(rect.width * 0.9, rect.height / CGFloat(chars.count)))
+        let attrs: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: fs), .foregroundColor: textColor]
+        var top = rect.maxY
+        for ch in chars {
+            let glyph = String(ch) as NSString
+            let sz = glyph.size(withAttributes: attrs)
+            glyph.draw(at: NSPoint(x: rect.midX - sz.width / 2, y: top - fs - (sz.height - fs) / 2), withAttributes: attrs)
+            top -= fs
+        }
     }
 
     /// 文字框的真实背景色：把框内像素量化做直方图，取出现最多的颜色簇（文字笔画只占少数像素、
