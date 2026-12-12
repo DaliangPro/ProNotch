@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// 剪贴板与话术：剪贴板四行，话术一行一条
+/// 剪贴板：记录开关、保留条数、清空，下面是常用话术一行一条
 struct ClipboardPage: View {
     @EnvironmentObject var settings: SettingsStore
     @EnvironmentObject var snippets: SnippetStore
@@ -18,19 +18,16 @@ struct ClipboardPage: View {
                 SettingsRow(title: "记录剪贴板") {
                     ThemedSwitch(isOn: $settings.clipboardEnabled)
                 }
-                CardDivider()
-                SettingsRow(title: "保留条数") {
-                    PopupMenu(label: "\(settings.clipboardLimit) 条") {
-                        ForEach(SettingsStore.clipboardLimitOptions, id: \.self) { n in
-                            Button("\(n) 条") { settings.clipboardLimit = n }
+                // 关掉时只剩「清空」：旧记录还在，仍要能删。快捷键在「通用」
+                if settings.clipboardEnabled {
+                    CardDivider()
+                    SettingsRow(title: "保留条数") {
+                        PopupMenu(label: "\(settings.clipboardLimit) 条") {
+                            ForEach(SettingsStore.clipboardLimitOptions, id: \.self) { n in
+                                Button("\(n) 条") { settings.clipboardLimit = n }
+                            }
                         }
                     }
-                }
-                CardDivider()
-                SettingsRow(title: "快捷键") {
-                    ShortcutRecorderField(shortcut: $settings.clipboardShortcut,
-                                          others: [("超级截图", settings.screenshotShortcut),
-                                                   ("AI 闪问", settings.chatShortcut)])
                 }
                 CardDivider()
                 // 连图片文件一起删、不可恢复：两步确认防误点；通过通知触发（设置窗不持有 ClipboardStore）

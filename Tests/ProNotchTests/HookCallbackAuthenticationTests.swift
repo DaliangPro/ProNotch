@@ -31,14 +31,12 @@ final class HookCallbackAuthenticationTests: XCTestCase {
         (try? String(contentsOfFile: path, encoding: .utf8)) ?? ""
     }
 
-    /// 造出四家 Agent 的「已安装」现场，安装器才肯接入
+    /// 造出各家 Agent 的「已安装」现场，安装器才肯接入
     private func prepareAgentHomes() throws {
         try fm.createDirectory(atPath: root + "/.claude", withIntermediateDirectories: true)
         try fm.createDirectory(atPath: root + "/.codex", withIntermediateDirectories: true)
-        try fm.createDirectory(atPath: root + "/.kimi-code", withIntermediateDirectories: true)
         try fm.createDirectory(atPath: root + "/.grok", withIntermediateDirectories: true)
         try fm.createDirectory(atPath: root + "/.gemini", withIntermediateDirectories: true)
-        try "".write(toFile: paths.kimiConfig, atomically: true, encoding: .utf8)
         try "model = \"gpt-5\"\n".write(toFile: paths.codexConfig, atomically: true, encoding: .utf8)
     }
 
@@ -171,7 +169,7 @@ final class HookCallbackAuthenticationTests: XCTestCase {
         }
         let token = try XCTUnwrap(GlowHookToken.current(paths))
 
-        for script in [paths.claudeScript, paths.kimiScript, paths.grokScript, paths.codexScript,
+        for script in [paths.claudeScript, paths.grokScript, paths.codexScript,
                        paths.antigravityScript] {
             let text = read(script)
             XCTAssertTrue(text.contains("token=\(token)"),

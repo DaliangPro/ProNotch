@@ -16,47 +16,19 @@ struct NotchPreview: View {
     private let sideWidth: CGFloat = NotchSlot.fixedSideWidth
     private let pillHeight: CGFloat = 32
 
-    /// 正在编辑哪类屏的槽位（与设置页左/右选择行共用）。两类屏都在用时点预览即可切换
-    @Binding var editingExternal: Bool
+    /// 画哪类屏：与设置页「屏幕」选择共用。一次只画一块，两块尺寸不同，并排放会显得一大一小
+    let external: Bool
 
     var body: some View {
-        let kinds = NotchGeometry.screenKinds(for: settings.notchScreenMode)
-        // 两类屏都在用时两种形态左右并排（大梁老师 2026-12-12：上下排太占地方），各配一行小字，
-        // 正在编辑的那块亮、另一块压暗，点哪块就改哪块；只有一类时只画那一种。
-        // 窗口太窄放不下并排时退回上下排
-        let items = Group {
-            if kinds.builtIn {
-                selectable(external: false, both: kinds.external != nil) { pill }
+        Group {
+            if external, let size = NotchGeometry.screenKinds(for: .all).external {
+                insidePill(size)
+            } else {
+                pill
             }
-            if let size = kinds.external {
-                selectable(external: true, both: kinds.builtIn) { insidePill(size) }
-            }
-        }
-        ViewThatFits(in: .horizontal) {
-            HStack(alignment: .top, spacing: 12) { items }
-            VStack(spacing: 12) { items }
         }
         .frame(maxWidth: .infinity)
         .onAppear { memory.refresh() }
-    }
-
-    @ViewBuilder
-    private func selectable<P: View>(external: Bool, both: Bool, @ViewBuilder pill: () -> P) -> some View {
-        if both {
-            let on = editingExternal == external
-            VStack(spacing: 6) {
-                pill()
-                Text(external ? "外接屏" : "内置屏")
-                    .font(.system(size: 11, weight: on ? .medium : .regular))
-                    .foregroundColor(on ? .primary : .secondary)
-            }
-            .opacity(on ? 1 : 0.45)
-            .frame(maxWidth: .infinity)
-            .contentShape(Rectangle())
-            .onTapGesture { editingExternal = external }
-        } else {
-            pill()
-        }
     }
 
     /// 外接屏假刘海：内容收进刘海里、宽度不变（与真实刘海共用 `InsideSlotsRow` 排法）

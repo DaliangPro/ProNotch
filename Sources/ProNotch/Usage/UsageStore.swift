@@ -46,7 +46,6 @@ struct UsageSnapshot: Sendable {
     var codex: ServiceQuota?
     var claude: ServiceQuota?
     var grok: ServiceQuota?
-    var kimi: ServiceQuota?
     var antigravity: ServiceQuota? = nil
 }
 
@@ -56,13 +55,12 @@ protocol UsageLoading: Sendable {
     func load(enabled: Set<AgentKind>) async -> UsageSnapshot
 }
 
-/// 生产实现：按勾选并发拉四家额度 + 扫会话 token 排出 Top 任务
+/// 生产实现：按勾选并发拉各家额度 + 扫会话 token 排出 Top 任务
 struct ProductionUsageLoader: UsageLoading {
     func load(enabled: Set<AgentKind>) async -> UsageSnapshot {
         let cx = enabled.contains(.codex) ? await CodexQuotaLoader.load() : nil
         let cl = enabled.contains(.claude) ? await ClaudeQuotaLoader.load() : nil
         let gr = enabled.contains(.grok) ? await GrokQuotaLoader.load() : nil
-        let km = enabled.contains(.kimi) ? await KimiQuotaLoader.load() : nil
         let ag = enabled.contains(.antigravity) ? await AntigravityQuotaLoader.load() : nil
         // 每会话 token 统计（与额度数据源解耦）；Top 5 占比锚定周额度已用%（无周窗则退 5 小时窗）。
         // token 窗口锚到额度窗口的起点（resetsAt − 窗长）：分子分母同一段时间，
@@ -76,21 +74,17 @@ struct ProductionUsageLoader: UsageLoading {
             ? SessionUsage.scanClaude(since: windowStart(cl)) : []
         let codexSessions = enabled.contains(.codex)
             ? SessionUsage.scanCodex(since: windowStart(cx)) : []
-        let kimiSessions = enabled.contains(.kimi) ? SessionUsage.scanKimi() : []
         let grokSessions = enabled.contains(.grok) ? SessionUsage.scanGrok() : []
         let claudeTop = SessionUsage.top(claudeSessions,
             weekUsedPercent: cl?.secondary?.usedPercent ?? cl?.primary?.usedPercent, source: .claude)
         let codexTop = SessionUsage.top(codexSessions,
             weekUsedPercent: cx?.secondary?.usedPercent ?? cx?.primary?.usedPercent, source: .codex)
-        let kimiTop = SessionUsage.top(kimiSessions,
-            weekUsedPercent: km?.secondary?.usedPercent ?? km?.primary?.usedPercent, source: .kimi)
         let grokTop = SessionUsage.top(grokSessions,
             weekUsedPercent: gr?.secondary?.usedPercent ?? gr?.primary?.usedPercent, source: .grok)
         return UsageSnapshot(
             codex: cx.map { q in var q = q; q.topTasks = codexTop; return q },
             claude: cl.map { q in var q = q; q.topTasks = claudeTop; return q },
             grok: gr.map { q in var q = q; q.topTasks = grokTop; return q },
-            kimi: km.map { q in var q = q; q.topTasks = kimiTop; return q },
             antigravity: ag)   // Antigravity 无本地会话 token 可扫，不出 Top 任务
     }
 }
@@ -103,7 +97,6 @@ final class UsageStore: ObservableObject {
     @Published private(set) var codex: ServiceQuota?
     @Published private(set) var claude: ServiceQuota?
     @Published private(set) var grok: ServiceQuota?
-    @Published private(set) var kimi: ServiceQuota?
     @Published private(set) var antigravity: ServiceQuota?
     @Published private(set) var refreshing = false
     private var lastRefresh: Date = .distantPast
@@ -132,7 +125,6 @@ final class UsageStore: ObservableObject {
         case .claude: return claude
         case .codex: return codex
         case .grok: return grok
-        case .kimi: return kimi
         case .antigravity: return antigravity
         }
     }
@@ -145,7 +137,6 @@ final class UsageStore: ObservableObject {
         if !enabled.contains(.claude) { claude = nil }
         if !enabled.contains(.codex) { codex = nil }
         if !enabled.contains(.grok) { grok = nil }
-        if !enabled.contains(.kimi) { kimi = nil }
         if !enabled.contains(.antigravity) { antigravity = nil }
         SessionUsage.clearCaches(keeping: enabled)
         MemoryRelief.relieveSoon()
@@ -160,7 +151,6 @@ final class UsageStore: ObservableObject {
         codex = snapshot.codex
         claude = snapshot.claude
         grok = snapshot.grok
-        kimi = snapshot.kimi
         antigravity = snapshot.antigravity
     }
 
@@ -209,7 +199,6 @@ final class UsageStore: ObservableObject {
         codex = Self.merged(snapshot.codex, previous: codex, enabled: enabled.contains(.codex))
         claude = Self.merged(snapshot.claude, previous: claude, enabled: enabled.contains(.claude))
         grok = Self.merged(snapshot.grok, previous: grok, enabled: enabled.contains(.grok))
-        kimi = Self.merged(snapshot.kimi, previous: kimi, enabled: enabled.contains(.kimi))
         antigravity = Self.merged(snapshot.antigravity, previous: antigravity, enabled: enabled.contains(.antigravity))
         // 扫描是全 App 最大的瞬时分配源（transcript 全库 GB 级），
         // 收尾把 libmalloc 攒下的空闲大块还给系统，压常驻 footprint
@@ -359,258 +348,6 @@ enum GrokQuotaLoader {
         } else if let a = obj as? [Any] {
             for v in a { if let r = firstString(key: key, in: v) { return r } }
         }
-        return nil
-    }
-}
-
-// MARK: - Kimi：客户端或 CLI 任一登录即可查（managed-usage 同款接口，零配置）
-
-enum KimiQuotaLoader {
-    /// 同一个 Kimi 会员额度，本机有两条凭据路线，哪个登录了用哪个（大梁老师定：装了 Kimi 客户端
-    /// 没装 CLI，额度也得查得到）：
-    /// ① Kimi 客户端（Kimi.app，含 Kimi Work）：内核 daimon 跑的就是 kimi-code，登录后签发一把
-    ///    长效 API Key 落在数据目录里，直接 Bearer 调 usages——一次请求，不用换 token。
-    ///    2026-09-16 实测（Kimi 3.2.8）：与 CLI 同一 user_id、同一套周窗 + 5 小时窗。
-    /// ② Kimi Code CLI：从 CLI 二进制逆向出的官方链路（packages/oauth/src/managed-usage.ts）——
-    ///    `~/.kimi-code/credentials/kimi-code.json` 的 refresh_token 换临时 access_token
-    ///    （POST auth.kimi.com/api/oauth/token），拿到的新 token 只在内存用完即弃，绝不写盘。
-    ///    注意 refresh_token 会失效：2026-09-16 实测 8 月签发、未到期的 token 已被拒（invalid_grant）
-    /// 两条都走 GET api.kimi.com/coding/v1/usages → usage（周窗）+ limits[]（5 小时窗）。
-    static let tokenEndpoint = "https://auth.kimi.com/api/oauth/token"
-    static let usageEndpoint = "https://api.kimi.com/coding/v1/usages"
-    static let userInfoEndpoint = "https://api.kimi.com/coding/v1/me"
-    static let clientID = "17e5f671-d194-4dfb-9706-5516cb48c098"   // CLI 官方 device-code flow client
-
-    /// Kimi 客户端数据目录：既是「已安装」判据（AgentKind.installMarkers），也是凭据所在
-    static var clientDataDir: URL {
-        FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent("Library/Application Support/kimi-desktop")
-    }
-
-    /// 一条路线的失败。isAuth = 凭据本身不被认（该去重登）；其余是断网 / 限流 / 结构问题，重登没用
-    struct Failure: Error, Equatable {
-        let message: String
-        let isAuth: Bool
-    }
-
-    static func load() async -> ServiceQuota {
-        let clientKeys = clientAPIKeys()
-        let refreshToken = cliRefreshToken()
-        guard !clientKeys.isEmpty || refreshToken != nil else {
-            return ServiceQuota(error: "未登录 Kimi：登录 Kimi 客户端，或在终端运行 kimi login")
-        }
-        var failures: [Failure] = []
-        for key in clientKeys {
-            switch await fetchUsage(bearer: key, authMessage: "Kimi 客户端登录已失效，打开 Kimi 重新登录") {
-            case .success(var q):
-                if q.plan == nil { q.plan = await clientPlan(apiKey: key) }
-                return q
-            case .failure(let f):
-                failures.append(f)
-            }
-        }
-        if let refreshToken {
-            switch await cliAccessToken(refreshToken) {
-            case .success(let access):
-                switch await fetchUsage(bearer: access, authMessage: "Kimi 登录已过期，在终端重新 kimi login") {
-                case .success(let q): return q
-                case .failure(let f): failures.append(f)
-                }
-            case .failure(let f):
-                failures.append(f)
-            }
-        }
-        return ServiceQuota(error: combinedError(failures))
-    }
-
-    /// 两条路线都失败时报哪句（纯函数，可测）：有断网 / 限流 / 服务端故障就报它——那种情况重登没用；
-    /// 全是凭据失效才叫人重登，两条路线说法不同时把两个入口都说出来
-    static func combinedError(_ failures: [Failure]) -> String {
-        if let other = failures.first(where: { !$0.isAuth }) { return other.message }
-        let messages = failures.map(\.message).reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }
-        if messages.count == 1 { return messages[0] }
-        return "Kimi 登录已失效：打开 Kimi 客户端重新登录，或在终端重新 kimi login"
-    }
-
-    /// 客户端的 API Key：`daimon-share/daimon/kimi-code-key.json` → `keys[].apiKey`（sk-kimi-…）
-    private static func clientAPIKeys() -> [String] {
-        let url = clientDataDir.appendingPathComponent("daimon-share/daimon/kimi-code-key.json")
-        guard let data = try? Data(contentsOf: url) else { return [] }
-        return clientAPIKeys(from: data)
-    }
-
-    /// 解析 key 文件（纯函数，可测）。实测结构 `{"v":2,"keys":[{"userId","apiKey","keyId"}]}`，
-    /// 按文件顺序逐把试，前一把被拒再换下一把
-    static func clientAPIKeys(from data: Data) -> [String] {
-        guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let keys = obj["keys"] as? [[String: Any]] else { return [] }
-        return keys.compactMap { $0["apiKey"] as? String }.filter { !$0.isEmpty }
-    }
-
-    private static func cliRefreshToken() -> String? {
-        let cred = FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent(".kimi-code/credentials/kimi-code.json")
-        guard let data = try? Data(contentsOf: cred),
-              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let token = obj["refresh_token"] as? String, !token.isEmpty else { return nil }
-        return token
-    }
-
-    /// CLI 路线：refresh_token 换临时 access_token
-    private static func cliAccessToken(_ refreshToken: String) async -> Result<String, Failure> {
-        var comps = URLComponents()
-        comps.queryItems = [
-            .init(name: "client_id", value: clientID),
-            .init(name: "grant_type", value: "refresh_token"),
-            .init(name: "refresh_token", value: refreshToken),
-        ]
-        guard let url = URL(string: tokenEndpoint), let body = comps.percentEncodedQuery else {
-            return .failure(Failure(message: "接口地址异常", isAuth: false))
-        }
-        var req = URLRequest(url: url)
-        req.httpMethod = "POST"
-        req.timeoutInterval = 10
-        req.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
-        req.httpBody = Data(body.utf8)
-        guard let (data, resp) = try? await URLSession.shared.data(for: req),
-              let code = (resp as? HTTPURLResponse)?.statusCode else {
-            return .failure(Failure(message: "无法连接 Kimi 认证服务", isAuth: false))
-        }
-        guard code == 200,
-              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let access = obj["access_token"] as? String, !access.isEmpty else {
-            return .failure(Failure(message: tokenError(code: code, body: data),
-                                    isAuth: [400, 401, 403].contains(code)))
-        }
-        return .success(access)
-    }
-
-    /// 查用量（两条路线共用）：bearer 是客户端的 API Key 或 CLI 换来的 access_token
-    private static func fetchUsage(bearer: String, authMessage: String) async -> Result<ServiceQuota, Failure> {
-        guard let url = URL(string: usageEndpoint) else {
-            return .failure(Failure(message: "接口地址异常", isAuth: false))
-        }
-        var req = URLRequest(url: url)
-        req.timeoutInterval = 10
-        req.setValue("Bearer \(bearer)", forHTTPHeaderField: "Authorization")
-        req.setValue("application/json", forHTTPHeaderField: "Accept")
-        guard let (data, resp) = try? await URLSession.shared.data(for: req),
-              let code = (resp as? HTTPURLResponse)?.statusCode else {
-            return .failure(Failure(message: "无法连接 Kimi 用量服务", isAuth: false))
-        }
-        if code == 401 || code == 403 { return .failure(Failure(message: authMessage, isAuth: true)) }
-        if code == 429 { return .failure(Failure(message: "Kimi 接口限流，稍后自动重试", isAuth: false)) }
-        guard code == 200, let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            return .failure(Failure(message: "Kimi 接口返回异常（HTTP \(code)）", isAuth: false))
-        }
-        guard let q = parse(obj) else {
-            return .failure(Failure(message: "Kimi 返回了无法识别的数据结构", isAuth: false))
-        }
-        return .success(q)
-    }
-
-    /// 客户端路线的档位名：API Key 查 usages 不带 user 段，档位走 /me 的 user_level_name——
-    /// 官方原名（实测 "Allegretto"），不用猜枚举。只取这一个字段；拿不到就不显示档位，不影响额度
-    private static func clientPlan(apiKey: String) async -> String? {
-        guard let url = URL(string: userInfoEndpoint) else { return nil }
-        var req = URLRequest(url: url)
-        req.timeoutInterval = 10
-        req.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
-        req.setValue("application/json", forHTTPHeaderField: "Accept")
-        guard let (data, resp) = try? await URLSession.shared.data(for: req),
-              (resp as? HTTPURLResponse)?.statusCode == 200,
-              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let name = obj["user_level_name"] as? String, !name.isEmpty else { return nil }
-        return name
-    }
-
-    /// token 刷新失败的归因（纯函数，可测）：非 200 一律报「登录已过期」会骗人白跑一趟——
-    /// 限流和服务端故障重登多少次都是红的，登完还红只会让人以为是 ProNotch 坏了。
-    /// 只有服务端明确说凭证不认（400 invalid_grant / 401）才该让用户去 kimi login
-    static func tokenError(code: Int, body: Data) -> String {
-        let reason = (try? JSONSerialization.jsonObject(with: body) as? [String: Any])
-            .flatMap { $0?["error"] as? String }
-        switch code {
-        case 429:
-            return "Kimi 接口限流，稍后自动重试"
-        case 500...599:
-            return "Kimi 服务暂时不可用（HTTP \(code)）"
-        case 200:
-            return "Kimi 认证返回了无法识别的数据结构"
-        case 400, 401, 403:
-            return "Kimi 登录已过期，在终端重新 kimi login"
-        default:
-            // 认不出的状态码别硬扣「登录过期」的帽子，把码报出来更有助于排查
-            return reason.map { "Kimi 认证被拒（\($0)）" } ?? "Kimi 认证失败（HTTP \(code)）"
-        }
-    }
-
-    /// 解析响应（纯函数，可测）。实测结构（2026-07）：
-    /// `usage{limit,used,remaining,resetTime}` 是周窗总量，`limits[].window{duration,timeUnit}+detail`
-    /// 是滚动窗（现为 300 分钟）；数值全是字符串（"100"），resetTime 带 6 位微秒
-    static func parse(_ obj: [String: Any]) -> ServiceQuota? {
-        var windows: [QuotaWindow] = []
-        if let w = window(from: obj["usage"] as? [String: Any], minutes: 10080) { windows.append(w) }
-        for lim in obj["limits"] as? [[String: Any]] ?? [] {
-            let minutes = windowMinutes(lim["window"] as? [String: Any]) ?? 300
-            if let w = window(from: (lim["detail"] as? [String: Any]) ?? lim, minutes: minutes) {
-                windows.append(w)
-            }
-        }
-        guard !windows.isEmpty else { return nil }
-        var q = ServiceQuota()
-        q.dataAt = Date()
-        if let user = obj["user"] as? [String: Any],
-           let member = user["membership"] as? [String: Any],
-           let level = member["level"] as? String, !level.isEmpty {
-            q.plan = planName(level)
-        }
-        windows.sort { $0.windowMinutes < $1.windowMinutes }
-        q.primary = windows.first
-        q.secondary = windows.count > 1 ? windows.last : nil
-        return q
-    }
-
-    /// 档位枚举 → 官方套餐名（kimi.com 四档 Explorer / Moderato / Allegretto / Allegro）。
-    /// 官方没给对照表，实证一条记一条：INTERMEDIATE = Allegretto（大梁老师账号核实，2026-07）；
-    /// 没见过的枚举值按首字母大写原样露出，不猜
-    private static func planName(_ level: String) -> String {
-        let raw = level.replacingOccurrences(of: "LEVEL_", with: "")
-        if raw == "INTERMEDIATE" { return "Allegretto" }
-        return raw.prefix(1).uppercased() + raw.dropFirst().lowercased()
-    }
-
-    /// 一个窗口：limit + used（缺则 limit−remaining 补出）；limit 非正视为无效
-    private static func window(from d: [String: Any]?, minutes: Int) -> QuotaWindow? {
-        guard let d, let limit = intValue(d["limit"]), limit > 0 else { return nil }
-        let used = intValue(d["used"]) ?? intValue(d["remaining"]).map { limit - $0 }
-        guard let u = used else { return nil }
-        let resets = (d["resetTime"] as? String).flatMap { parseResetTime($0) }
-        return QuotaWindow(usedPercent: Double(u) / Double(limit) * 100, usedTokens: nil,
-                           resetsAt: resets, windowMinutes: minutes, isEstimate: false)
-    }
-
-    private static func windowMinutes(_ w: [String: Any]?) -> Int? {
-        guard let w, let dur = intValue(w["duration"]) else { return nil }
-        let unit = w["timeUnit"] as? String ?? ""
-        if unit.contains("MINUTE") { return dur }
-        if unit.contains("HOUR") { return dur * 60 }
-        if unit.contains("DAY") { return dur * 1440 }
-        return max(1, dur / 60)   // 无单位按秒兜底
-    }
-
-    /// "2026-07-23T15:30:47.920838Z"：ISO8601DateFormatter 只认 3 位小数，微秒截断（CLI 同款处理）
-    static func parseResetTime(_ s: String) -> Date? {
-        if let d = ISO8601Flex.parse(s) { return d }
-        guard s.hasSuffix("Z"), let dot = s.firstIndex(of: ".") else { return nil }
-        let frac = s[s.index(after: dot)..<s.index(before: s.endIndex)]
-        return ISO8601Flex.parse("\(s[..<dot]).\(frac.prefix(3))Z")
-    }
-
-    /// 接口的数值字段既出现过字符串 "100" 也可能是数字，两种都收
-    private static func intValue(_ v: Any?) -> Int? {
-        if let n = v as? NSNumber { return n.intValue }
-        if let s = v as? String { return Int(s) }
         return nil
     }
 }

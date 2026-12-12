@@ -3,8 +3,8 @@ import XCTest
 
 /// 会话身份的单一口径：来源 + 规范化 ID。
 ///
-/// 病灶：四家的会话 ID 格式各不相同（Claude 裸 uuid、Codex `rollout-<日期>-<uuid>`、
-/// Kimi `session_<uuid>`、Grok 目录名），而 hook 事件报回来的多是裸 uuid。
+/// 病灶：各家的会话 ID 格式各不相同（Claude 裸 uuid、Codex `rollout-<日期>-<uuid>`、
+/// Grok 目录名），而 hook 事件报回来的多是裸 uuid。
 /// 原实现只好用 `id == key || id.hasSuffix(key)` 模糊比对——它跨不了来源，
 /// Claude 的 uuid 完全可能后缀命中 Codex 的文件名。
 final class AgentSessionKeyTests: XCTestCase {
@@ -12,15 +12,6 @@ final class AgentSessionKeyTests: XCTestCase {
     private let uuid = "7aeb4841-a4a3-4b3e-8e74-f99e221c8d6d"
 
     // MARK: - 规范化
-
-    func testKimi的session前缀与裸uuid收敛到同一个key() {
-        // session_index.jsonl 的 sessionId 与目录名都是 `session_<uuid>`（2026-07 实测），
-        // 而 hook 的 stdin payload 报的是裸 uuid
-        let fromIndex = AgentSessionKey(source: .kimi, rawID: "session_\(uuid)")
-        let fromHook = AgentSessionKey(source: .kimi, rawID: uuid)
-        XCTAssertEqual(fromIndex, fromHook)
-        XCTAssertEqual(fromIndex.id, uuid)
-    }
 
     func testCodex的rollout文件名与裸threadID收敛到同一个key() {
         let fromFile = AgentSessionKey(source: .codex, rawID: "rollout-2026-07-20T14-03-11-\(uuid)")
@@ -46,8 +37,8 @@ final class AgentSessionKeyTests: XCTestCase {
 
     func test同一UUID不同来源是两个key() {
         XCTAssertNotEqual(AgentSessionKey(source: .claude, rawID: uuid),
-                          AgentSessionKey(source: .kimi, rawID: "session_\(uuid)"),
-                          "四家的 UUID 空间彼此独立，撞号是可能的，必须靠来源分开")
+                          AgentSessionKey(source: .grok, rawID: uuid),
+                          "各家的 UUID 空间彼此独立，撞号是可能的，必须靠来源分开")
     }
 
     // MARK: - 宿主映射持久化

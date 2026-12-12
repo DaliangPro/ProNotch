@@ -31,11 +31,9 @@ extension Notification.Name {
 
     /// Agent 接入勾选变更 → 额度、光晕的扫描范围随之变
     static let proNotchAgentSelectionChanged = Notification.Name("ProNotchAgentSelectionChanged")
-    /// 每家 Agent 的「菜单栏显示」勾选变更 → 只影响额度栏标题渲染
-    static let proNotchMenuBarAgentsChanged = Notification.Name("ProNotchMenuBarAgentsChanged")
     /// 额度菜单栏总开关变更（主菜单勾选与设置页开关改的是同一份）
     static let proNotchUsageMenuBarChanged = Notification.Name("ProNotchUsageMenuBarChanged")
-    /// 光晕提醒设置变更（开关、配色、每家 Agent 的接入状态）
+    /// 光晕提醒设置变更（开关、方式、外观参数、每家 Agent 的接入状态）
     static let proNotchGlowSettingsChanged = Notification.Name("ProNotchGlowSettingsChanged")
 
     // MARK: - 剪贴板

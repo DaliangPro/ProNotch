@@ -309,7 +309,7 @@ struct ChatView: View {
                 ModelSwitcher()
             }
             Button {
-                settings.pendingSection = SettingsSection.chat.rawValue
+                settings.pendingSection = SettingsSection.ai.rawValue
                 quickActions.openAppSettings()
                 // 让路给弹出的设置窗：刘海是收起，独立窗口是关掉自己
                 if host.inNotch { vm.collapseNow() } else { ChatWindowController.shared.hide() }

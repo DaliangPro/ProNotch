@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// 设置窗壳：侧栏 + 当前分区的页面。六页各自独立（Pages/），
+/// 设置窗壳：侧栏 + 当前分区的页面。五页各自独立（Pages/），
 /// 共用的设计语言组件在 Components/，配色在 SettingsTheme
 struct SettingsView: View {
     @EnvironmentObject var settings: SettingsStore
@@ -44,13 +44,11 @@ struct SettingsView: View {
 
     @ViewBuilder private var selectedContent: some View {
         switch selected {
-        case .general:    GeneralPage()
-        case .notch:      NotchPage()
-        case .chat:       ChatPage()
-        case .screenshot: ScreenshotPage()
-        case .clipboard:  ClipboardPage()
-        case .agent:      AgentPage()
-        case .models:     ModelsPage()
+        case .general:   GeneralPage()
+        case .notch:     NotchPage()
+        case .clipboard: ClipboardPage()
+        case .agent:     AgentPage()
+        case .ai:        AIPage()
         }
     }
 

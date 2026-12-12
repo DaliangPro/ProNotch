@@ -9,7 +9,6 @@ import Foundation
 /// |--------|-----------------------------------------|-------------------|
 /// | Claude | `<uuid>`（transcript 文件名）            | `<uuid>`          |
 /// | Codex  | `rollout-<日期>-<uuid>`，聚合根为 `agg-<uuid>` | 裸 `<uuid>`（thread-id）|
-/// | Kimi   | `session_<uuid>`（目录名 = session_index 的 sessionId）| `session_id` 字段 |
 /// | Grok   | `<uuid>`（会话目录名）                   | 裸 `<uuid>`       |
 ///
 /// 于是匹配只能靠 `s.id == key || s.id.hasSuffix(key)` 这种模糊比对——它既跨不了

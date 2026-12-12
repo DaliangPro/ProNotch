@@ -28,25 +28,21 @@ final class HookDeliveryGuardTests: XCTestCase {
     // MARK: - 取脚本
 
     /// 装一套 hook 到临时目录，取回生成的脚本原文
-    /// （四家各一份完成提醒，外加四家共用的开工信号）
+    /// （各家一份完成提醒，外加共用的开工信号）
     private func installedScripts() throws -> [String: String] {
         let paths = GlowHookPaths.rooted(at: tmp.path)
         for dir in [paths.scriptDir, paths.codexDir, paths.grokHooksDir,
-                    (paths.claudeSettings as NSString).deletingLastPathComponent,
-                    (paths.kimiConfig as NSString).deletingLastPathComponent] {
+                    (paths.claudeSettings as NSString).deletingLastPathComponent] {
             try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
         }
-        // Kimi 只在 config.toml 已存在时才肯接入（那代表用户真装了 Kimi Code）
-        try "model = \"kimi-k2\"\n".write(toFile: paths.kimiConfig, atomically: true, encoding: .utf8)
-
-        for kind in [AgentKind.claude, .codex, .kimi, .grok] {
+        for kind in [AgentKind.claude, .codex, .grok] {
             XCTAssertTrue(GlowHookInstaller.setInstalled(kind, true, paths: paths),
                           "\(kind) hook 安装失败")
         }
 
         var out: [String: String] = [:]
         for (name, path) in ["claude": paths.claudeScript, "codex": paths.codexScript,
-                             "kimi": paths.kimiScript, "grok": paths.grokScript,
+                             "grok": paths.grokScript,
                              "busy": paths.busyScript] {
             out[name] = try String(contentsOfFile: path, encoding: .utf8)
         }
@@ -136,7 +132,7 @@ final class HookDeliveryGuardTests: XCTestCase {
         let file = tmp.appendingPathComponent("\(name)-\(slug).sh")
         try script.write(to: file, atomically: true, encoding: .utf8)
 
-        // Claude/Kimi/Grok 从 stdin 读 JSON；Codex 从 $1 读 payload；
+        // Claude/Grok 从 stdin 读 JSON；Codex 从 $1 读 payload；
         // 开工脚本多家共用，$1 是来源
         var args = [file.path]
         var env: [String: String]? = nil
@@ -182,7 +178,7 @@ final class HookDeliveryGuardTests: XCTestCase {
     func test进程不在时不投递_也就不会把App拉起来() throws {
         // 一个绝不会存在的进程名
         let ghost = "ProNotchGhost\(UUID().uuidString.prefix(8))"
-        for name in ["claude", "codex", "kimi", "grok"] {
+        for name in ["claude", "codex", "grok"] {
             let r = try deliver(scriptNamed: name, watching: ghost)
             XCTAssertFalse(r.delivered, "\(name) 在 App 没运行时仍然投递了，等于把它拉回来")
         }
@@ -191,7 +187,7 @@ final class HookDeliveryGuardTests: XCTestCase {
     func test进程在跑时照常投递_光晕功能没被守卫误伤() throws {
         let probe = try startProbe()
         defer { probe.process.terminate() }
-        for name in ["claude", "codex", "kimi", "grok"] {
+        for name in ["claude", "codex", "grok"] {
             let r = try deliver(scriptNamed: name, watching: probe.name)
             XCTAssertTrue(r.delivered, "\(name) 在 App 运行时没投递，光晕就不亮了")
         }
@@ -232,7 +228,7 @@ final class HookDeliveryGuardTests: XCTestCase {
     /// 所以「没投递」必须是安静的成功，不能是 `pgrep` 的失败码漏出来
     func test没投递时退出码仍是0() throws {
         let ghost = "ProNotchGhost\(UUID().uuidString.prefix(8))"
-        for name in ["claude", "kimi", "grok"] {
+        for name in ["claude", "grok"] {
             XCTAssertEqual(try deliver(scriptNamed: name, watching: ghost).status, 0,
                            "\(name) 漏了非零退出码，Claude Code 会报 hook 失败")
         }
@@ -291,14 +287,12 @@ final class HookDeliveryGuardTests: XCTestCase {
         XCTAssertEqual(r.status, 0)
     }
 
-    /// Kimi / Grok 的事件名取值没实证过，不能照搬 Claude 那套过滤——
-    /// 万一它们发的不是 "Stop"，一过滤就把正常回调全吞了
-    func testKimi和Grok不做事件名过滤() throws {
+    /// Grok 的事件名取值没实证过，不能照搬 Claude 那套过滤——
+    /// 万一它发的不是 "Stop"，一过滤就把正常回调全吞了
+    func testGrok不做事件名过滤() throws {
         let scripts = try installedScripts()
-        for name in ["kimi", "grok"] {
-            XCTAssertFalse(try XCTUnwrap(scripts[name]).contains("hook_event_name"),
-                           "\(name) 的事件名取值没实证过，贸然过滤会把正常回调吞掉")
-        }
+        XCTAssertFalse(try XCTUnwrap(scripts["grok"]).contains("hook_event_name"),
+                       "grok 的事件名取值没实证过，贸然过滤会把正常回调吞掉")
     }
 
     /// Codex 走 notify + agent-turn-complete，与 Claude 的 Stop 完全两套机制，

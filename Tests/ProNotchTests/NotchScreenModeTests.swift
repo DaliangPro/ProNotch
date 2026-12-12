@@ -1,38 +1,34 @@
 import XCTest
 @testable import ProNotch
 
-/// 「显示屏幕」筛选口径（NotchGeometry.pick 纯函数）。
-/// 约定：列表首项是主屏（与 NSScreen.screens 一致），其余为副屏
+/// 「显示屏幕」筛选口径（NotchGeometry.pick 纯函数）：内置屏、外接屏各一个开关
 final class NotchScreenModeTests: XCTestCase {
-    private let dual = ["主屏", "副屏"]
-    private let triple = ["主屏", "副屏A", "副屏B"]
-    private let single = ["主屏"]
-
-    func test全部屏幕原样返回() {
-        XCTAssertEqual(NotchGeometry.pick(dual, mode: .all), dual)
-        XCTAssertEqual(NotchGeometry.pick(triple, mode: .all), triple)
+    private let laptopPlusMonitor = ["内置", "外接A"]
+    private let laptopPlusTwo = ["内置", "外接A", "外接B"]
+    private func pick(_ all: [String], _ mode: NotchScreenMode) -> [String] {
+        NotchGeometry.pick(all, mode: mode, isBuiltIn: { $0 == "内置" })
     }
 
-    func test仅主屏只留首项() {
-        XCTAssertEqual(NotchGeometry.pick(dual, mode: .primary), ["主屏"])
-        XCTAssertEqual(NotchGeometry.pick(triple, mode: .primary), ["主屏"])
+    func test两类都开原样返回() {
+        XCTAssertEqual(pick(laptopPlusTwo, .all), laptopPlusTwo)
     }
 
-    func test仅副屏留下除主屏外全部() {
-        XCTAssertEqual(NotchGeometry.pick(dual, mode: .secondary), ["副屏"])
-        XCTAssertEqual(NotchGeometry.pick(triple, mode: .secondary), ["副屏A", "副屏B"],
-                       "三屏时两块副屏都要有，不是只取一块")
+    func test只开内置屏() {
+        XCTAssertEqual(pick(laptopPlusMonitor, NotchScreenMode(builtIn: true, external: false)), ["内置"])
     }
 
-    /// 拔掉外接屏后若严格执行「仅副屏」，刘海会整个消失——用户只会当成 App 坏了，
-    /// 且没有任何提示能让人联想到是这个设置。故退回主屏
-    func test仅副屏但只剩一块屏时退回主屏() {
-        XCTAssertEqual(NotchGeometry.pick(single, mode: .secondary), ["主屏"])
+    func test只开外接屏时每块外接屏都显示() {
+        XCTAssertEqual(pick(laptopPlusTwo, NotchScreenMode(builtIn: false, external: true)), ["外接A", "外接B"],
+                       "外接屏开关管全部外接屏，不是只取一块")
+    }
+
+    /// 关了内置屏又拔掉外接屏：严格执行会让刘海整个消失，用户只会当成 App 坏了，故全部保留
+    func test筛完一块不剩时全部保留() {
+        XCTAssertEqual(pick(["内置"], NotchScreenMode(builtIn: false, external: true)), ["内置"])
     }
 
     func test无屏幕时返回空() {
-        XCTAssertEqual(NotchGeometry.pick([String](), mode: .all), [])
-        XCTAssertEqual(NotchGeometry.pick([String](), mode: .secondary), [])
+        XCTAssertEqual(pick([], .all), [])
     }
 
     // MARK: - 镜像去重（dedupeMirrored）

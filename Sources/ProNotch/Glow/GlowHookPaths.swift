@@ -8,6 +8,7 @@ import Foundation
 struct GlowHookPaths: Sendable {
     var scriptDir: String
     var claudeSettings: String
+    /// Kimi Code 已下线，只为摘除旧版装进去的钩子保留
     var kimiConfig: String
     var codexDir: String
     var grokHome: String
@@ -21,7 +22,6 @@ struct GlowHookPaths: Sendable {
     var antigravityHooks: String { geminiConfigDir + "/hooks.json" }
 
     var claudeScript: String { scriptDir + "/claude-notify.sh" }
-    var kimiScript: String { scriptDir + "/kimi-notify.sh" }
     var grokScript: String { scriptDir + "/grok-notify.sh" }
     var codexScript: String { scriptDir + "/codex-notify.sh" }
     var antigravityScript: String { scriptDir + "/antigravity-notify.sh" }
@@ -29,12 +29,17 @@ struct GlowHookPaths: Sendable {
     /// 「开始工作」信号脚本，四家共用一个，来源由注册时的 $1 传入。
     ///
     /// 不跟着完成脚本一家一份：内容完全相同（只差那个参数），四份就是四份要同步刷新的副本。
-    /// 也不跟完成脚本合成一个文件按事件名分支——Kimi / Grok 的事件名取值没实证过，
+    /// 也不跟完成脚本合成一个文件按事件名分支——Grok 的事件名取值没实证过，
     /// 分支不可靠，而分开注册是各家配置本来就支持的
     var busyScript: String { scriptDir + "/agent-busy.sh" }
 
+    /// Kimi 旧版完成提醒脚本（Kimi Code 已下线，清理用）
+    var kimiScript: String { scriptDir + "/kimi-notify.sh" }
+
     /// 旧版本装过、现已不再使用的脚本（`GlowHookInstaller.removeRetiredHooks` 清理用）
-    var retiredScripts: [String] { [scriptDir + "/agent-wait.sh", scriptDir + "/agent-permission.sh"] }
+    var retiredScripts: [String] {
+        [scriptDir + "/agent-wait.sh", scriptDir + "/agent-permission.sh", kimiScript]
+    }
     /// 旧版本的请求交换目录（同上）
     var retiredExchangeDir: String { scriptDir + "/permissions" }
 

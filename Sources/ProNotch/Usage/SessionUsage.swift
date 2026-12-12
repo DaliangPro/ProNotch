@@ -461,57 +461,6 @@ enum SessionUsage {
         return nil
     }
 
-    // MARK: - Kimi(~/.kimi-code/sessions/<工作区>/session_<uuid>/agents/<agent>/wire.jsonl)
-
-    static var defaultKimiRoot: URL {
-        FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".kimi-code/sessions")
-    }
-
-    /// 逐条 usage.record 求和，口径与 Claude/Codex 一致：只算非缓存 input + output。
-    /// 缓存读必须扣——实测一个 323 条记录的会话含缓存 5636 万、扣掉才 86 万，
-    /// 不扣的话单个对话在榜上能显示成几千万 token，整个榜失真。
-    /// 文件小（实测最大 1.9MB）故整读，不像 Codex/Grok 那样需要流式
-    static func scanKimi(root: URL = defaultKimiRoot) -> [Scanned] {
-        let fm = FileManager.default
-        let cutoff = Date().addingTimeInterval(-window)
-        guard let en = fm.enumerator(at: root, includingPropertiesForKeys: [.contentModificationDateKey]) else { return [] }
-        // 主代理 agents/main 与子代理 agents/agent-N 各写各的 wire.jsonl，按 session_ 目录归并：
-        // 同一任务的并行子代理不该在榜上占成多行（与 Codex 侧 parent_thread_id 归并同一诉求，
-        // 这里天然同目录，不必上溯）
-        var tokensBySession: [String: Int] = [:]
-        var urlBySession: [String: URL] = [:]
-        for case let url as URL in en where url.lastPathComponent == "wire.jsonl" {
-            guard let m = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate,
-                  m > cutoff,
-                  let sid = url.pathComponents.last(where: { $0.hasPrefix("session_") }) else { continue }
-            let sum = kimiFileTokens(url, cutoff: cutoff)
-            guard sum > 0 else { continue }
-            tokensBySession[sid, default: 0] += sum
-            // 代表文件优先取主代理的（拿标题/项目名时更靠谱）
-            if urlBySession[sid] == nil || url.pathComponents.contains("main") { urlBySession[sid] = url }
-        }
-        return tokensBySession.compactMap { sid, tok in
-            urlBySession[sid].map { Scanned(id: sid, tokens: tok, url: $0) }
-        }
-    }
-
-    private static func kimiFileTokens(_ url: URL, cutoff: Date) -> Int {
-        guard let text = try? String(contentsOf: url, encoding: .utf8) else { return 0 }
-        var sum = 0
-        for line in text.split(separator: "\n") where line.contains("usage.record") {
-            guard let obj = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any],
-                  obj["type"] as? String == "usage.record",
-                  let u = obj["usage"] as? [String: Any] else { continue }
-            // time 为毫秒时间戳；缺失视为在窗内（沿 Claude 侧口径）
-            if let ms = (obj["time"] as? NSNumber)?.doubleValue,
-               Date(timeIntervalSince1970: ms / 1000) < cutoff { continue }
-            let inOther = (u["inputOther"] as? NSNumber)?.intValue ?? 0
-            let out = (u["output"] as? NSNumber)?.intValue ?? 0
-            sum += inOther + out
-        }
-        return sum
-    }
-
     // MARK: - Grok(~/.grok/sessions/<项目>/<会话 uuid>/updates.jsonl)
 
     static var defaultGrokRoot: URL {
@@ -622,8 +571,6 @@ enum SessionUsage {
                 name = item.claudeTitle ?? titleize(firstUserPrompt(item.url)) ?? "Claude 会话"
             case .codex:
                 name = threadNames[String(item.id.suffix(36))] ?? codexProjectName(item.url) ?? "Codex 会话"
-            case .kimi:
-                name = titleize(kimiFirstPrompt(item.url)) ?? "Kimi 会话"
             case .grok:
                 name = titleize(grokTitle(item.url)) ?? "Grok 会话"
             case .antigravity:
@@ -635,21 +582,6 @@ enum SessionUsage {
     }
 
     // MARK: - 对话名读取
-
-    /// Kimi 对话名：首条 turn.prompt 的文本（input 是 [{type,text}] 数组，结构同 Grok 的 user）。
-    /// 读 256KB 而非 64KB——首条 prompt 前面压着 llm.tools_snapshot（全量工具定义，几十 KB）
-    private static func kimiFirstPrompt(_ url: URL) -> String? {
-        guard let head = readHead(url, bytes: 256 * 1024) else { return nil }
-        for raw in head.split(separator: "\n") where raw.contains("turn.prompt") {
-            guard let obj = try? JSONSerialization.jsonObject(with: Data(raw.utf8)) as? [String: Any],
-                  obj["type"] as? String == "turn.prompt",
-                  let input = obj["input"] as? [[String: Any]],
-                  let text = input.first(where: { ($0["type"] as? String) == "text" })?["text"] as? String
-            else { continue }
-            if let clean = cleanUserPrompt(text) { return clean }
-        }
-        return nil
-    }
 
     /// Grok 对话名：同目录 summary.json 的 session_summary；实测 Grok 不自动命名、该字段多为空，
     /// 故回退 chat_history 首句 prompt

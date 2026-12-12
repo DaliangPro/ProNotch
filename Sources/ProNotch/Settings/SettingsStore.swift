@@ -14,7 +14,7 @@ final class SettingsStore: ObservableObject {
     }
     @Published private(set) var loginItemHint: String?
 
-    /// 打开设置窗口时要求定位到的分区（SettingsSection 的 rawValue，如 "AI 闪问"）；
+    /// 打开设置窗口时要求定位到的分区（SettingsSection 的 rawValue，如 "AI"）；
     /// 由刘海内入口（如模型切换器「API 设置…」）置值，SettingsView 显示后消费并清空
     @Published var pendingSection: String?
 
@@ -29,13 +29,29 @@ final class SettingsStore: ObservableObject {
         }
     }
 
-    /// 刘海显示在哪些屏幕（默认全部屏幕）
+    /// 刘海显示在哪类屏上（默认内置、外接都显示）
     @Published var notchScreenMode: NotchScreenMode {
         didSet {
-            UserDefaults.standard.set(notchScreenMode.rawValue, forKey: PrefKey.notchScreenMode)
+            UserDefaults.standard.set(notchScreenMode.builtIn, forKey: PrefKey.notchOnBuiltIn)
+            UserDefaults.standard.set(notchScreenMode.external, forKey: PrefKey.notchOnExternal)
             // 通知 AppDelegate 按新设置重建刘海窗口
             NotificationCenter.default.post(
                 name: .proNotchScreenModeChanged, object: nil)
+        }
+    }
+
+    /// 读刘海显示屏幕。旧版存的是「全部 / 仅主屏 / 仅副屏」，按此刻主屏是不是内置屏换算一次
+    private static func loadNotchScreenMode() -> NotchScreenMode {
+        let d = UserDefaults.standard
+        if d.object(forKey: PrefKey.notchOnBuiltIn) != nil || d.object(forKey: PrefKey.notchOnExternal) != nil {
+            return NotchScreenMode(builtIn: d.object(forKey: PrefKey.notchOnBuiltIn) as? Bool ?? true,
+                                   external: d.object(forKey: PrefKey.notchOnExternal) as? Bool ?? true)
+        }
+        let primaryIsBuiltIn = (NSScreen.screens.first?.safeAreaInsets.top ?? 0) > 0
+        switch d.string(forKey: PrefKey.legacyNotchScreenMode) {
+        case "primary":   return NotchScreenMode(builtIn: primaryIsBuiltIn, external: !primaryIsBuiltIn)
+        case "secondary": return NotchScreenMode(builtIn: !primaryIsBuiltIn, external: primaryIsBuiltIn)
+        default:          return .all
         }
     }
 
@@ -264,17 +280,10 @@ final class SettingsStore: ObservableObject {
     }
     /// 翻译用的模型名（每个功能各选各的模型，不借服务商上那个）。空 = 用该服务商当前模型
     @Published var translateModel: String { didSet { UserDefaults.standard.set(translateModel, forKey: PrefKey.translateModel) } }
-    /// 并行加速：长文按块并发翻译（默认开）；接口对并发限流严格时可关掉走单请求
-    @Published var translateParallel: Bool { didSet { UserDefaults.standard.set(translateParallel, forKey: PrefKey.translateParallel) } }
     /// 翻译引擎：system=系统翻译（macOS 15+，本机离线毫秒级）；ai=自填 AI 接口。系统引擎失败自动降级 AI
     @Published var translateEngine: String { didSet { UserDefaults.standard.set(translateEngine, forKey: PrefKey.translateEngine) } }
     /// 翻译提示词（可编辑）；其中 {lang} 翻译时替换为目标语言
     @Published var translatePrompt: String { didSet { UserDefaults.standard.set(translatePrompt, forKey: PrefKey.translatePrompt) } }
-    /// 深度思考（DeepSeek 等混合模型的 thinking 开关）。
-    /// 默认开＝什么都不发，随服务端默认走——只有关掉时才在请求体里加 `thinking:{type:disabled}`，
-    /// 这样不支持该字段的接口（OpenAI 等严格校验未知字段）不会平白多挨一个 400。
-    /// 翻译是短句进短句出，思考纯属白等：DeepSeek v4-flash 实测关掉后一次请求省数秒
-    @Published var translateThinking: Bool { didSet { UserDefaults.standard.set(translateThinking, forKey: PrefKey.translateThinking) } }
 
     nonisolated static let defaultTranslatePrompt = "You are a professional translation engine. Translate EVERY string in the input JSON array into {lang}, including single words, labels and UI text. If a string is already in {lang} keep it; otherwise you MUST translate it — never leave non-{lang} text untranslated. Keep as-is: product or brand names (e.g. deepseek, GitHub), code identifiers and function names (e.g. runTranslate, NaturalLanguage), all-letter acronyms (e.g. AI, API, OCR), code values with digits (e.g. status=200, v1.6.0), URLs, file paths and numbers. Return ONLY a JSON array of translated strings, same length and order, no explanations, no code fences."
 
@@ -326,22 +335,12 @@ final class SettingsStore: ObservableObject {
                 name: .proNotchUsageMenuBarChanged, object: nil)
         }
     }
-    /// 菜单栏标题露出哪些家（默认全家）：刘海里看全量、菜单栏只挑常用的——
-    /// 与 enabledAgents 取交集渲染，只影响标题，详情面板与刘海各页不受影响
-    @Published var menuBarAgents: Set<AgentKind> {
-        didSet {
-            UserDefaults.standard.set(menuBarAgents.map(\.rawValue).sorted(),
-                                      forKey: PrefKey.menuBarAgents)
-            NotificationCenter.default.post(
-                name: .proNotchMenuBarAgentsChanged, object: nil)
-        }
-    }
 
     // MARK: - 光晕提醒
     @Published var glowEnabled: Bool {
         didSet {
             persistGlow(glowEnabled, PrefKey.glowEnabled)
-            // 总开关：开 = 按 alertAgents 勾选装钩子、关 = 全部移除，勾选集本身保留。
+            // 总开关：开 = 给点亮的每一家装钩子、关 = 全部移除。
             // 放 didSet 而非 binding set，避开「set 里改被绑值」的 re-entrancy。
             // 同值赋值不动钩子
             guard oldValue != glowEnabled else { return }
@@ -349,80 +348,32 @@ final class SettingsStore: ObservableObject {
         }
     }
 
-    // MARK: - 完成提醒勾选
-    /// 完成提醒勾选哪些家，独立于 enabledAgents 与总开关持久化。
-    /// 钩子安装条件 = glowEnabled ∧ 该家 ∈ enabledAgents ∧ 该家 ∈ alertAgents（见 `hooksToInstall`）。
-    /// 此前没有这个集合、勾选态直接以「钩子装没装」为准：总开关重开会把 enabledAgents 里
-    /// 所有家的钩子全装回，用户按家做的取舍一次关开就丢（2026-09-21 产品审阅第 1 条）
-    @Published var alertAgents: Set<AgentKind> {
-        didSet {
-            guard alertAgents != oldValue else { return }
-            syncAlertHooks()
-            UserDefaults.standard.set(alertAgents.map(\.rawValue).sorted(), forKey: PrefKey.alertAgents)
-            NotificationCenter.default.post(name: .proNotchGlowSettingsChanged, object: nil)
-        }
-    }
-    /// 写钩子失败的家 → 原因。勾选会被撤回（保持关闭），设置页行内红字说明，不再默默弹回；
-    /// 下次该家装成功即清除
+    /// 写钩子失败的家 → 原因，设置页行内红字说明；下次该家装成功即清除
     @Published private(set) var alertHookErrors: [AgentKind: String] = [:]
 
-    /// 该装钩子的家：总开关 ∧ 支持钩子 ∧ 已监控 ∧ 勾了提醒。纯函数，单测用
-    nonisolated static func hooksToInstall(glowEnabled: Bool, enabled: Set<AgentKind>,
-                                           alert: Set<AgentKind>) -> Set<AgentKind> {
+    /// 该装钩子的家：总开关 ∧ 支持钩子 ∧ 已点亮。纯函数，单测用
+    nonisolated static func hooksToInstall(glowEnabled: Bool, enabled: Set<AgentKind>) -> Set<AgentKind> {
         guard glowEnabled else { return [] }
-        return enabled.intersection(alert).filter(\.supportsGlow)
+        return enabled.filter(\.supportsGlow)
     }
 
-    /// 把四家钩子对齐到当前应有状态（总开关 / 勾选 / 监控任一变化后调用）。
-    /// 装失败的家记下原因并撤回勾选；撤回在 didSet 内发生时不会再触发 didSet，
-    /// 从别处（总开关、监控）触发时会再同步一次，此时它已不在应装集合里，幂等
-    private func syncAlertHooks() {
-        let want = Self.hooksToInstall(glowEnabled: glowEnabled, enabled: enabledAgents, alert: alertAgents)
-        var failed: Set<AgentKind> = []
+    /// 把各家钩子对齐到当前应有状态（总开关 / 点亮任一变化后调用；启动时 AppDelegate 也调一次），幂等
+    func syncAlertHooks() {
+        let want = Self.hooksToInstall(glowEnabled: glowEnabled, enabled: enabledAgents)
         for kind in AgentKind.allCases where kind.supportsGlow {
             if want.contains(kind) {
-                if GlowHookInstaller.setInstalled(kind, true) {
-                    alertHookErrors[kind] = nil
-                } else {
-                    alertHookErrors[kind] = "\(kind.displayName) 写入钩子失败，已保持关闭"
-                    failed.insert(kind)
-                }
+                alertHookErrors[kind] = GlowHookInstaller.setInstalled(kind, true)
+                    ? nil : "\(kind.displayName) 写入钩子失败"
             } else {
                 GlowHookInstaller.setInstalled(kind, false)
+                alertHookErrors[kind] = nil
             }
         }
-        if !failed.isEmpty { alertAgents.subtract(failed) }
     }
     /// 完成提醒用哪种方式：四周光晕 / 刘海顶部弹窗，二选一（大梁老师 2026-09-16 定）。
-    /// 只换「怎么提醒」，钩子、勾选、颜色都不动
+    /// 只换「怎么提醒」，钩子、点亮都不动
     @Published var agentAlertStyle: AgentAlertStyle {
         didSet { persistGlow(agentAlertStyle.rawValue, PrefKey.agentAlertStyle) }
-    }
-    @Published var glowClaudeColorHex: String { didSet { persistGlow(glowClaudeColorHex, PrefKey.glowClaudeColorHex) } }
-    @Published var glowCodexColorHex: String { didSet { persistGlow(glowCodexColorHex, PrefKey.glowCodexColorHex) } }
-    @Published var glowKimiColorHex: String { didSet { persistGlow(glowKimiColorHex, PrefKey.glowKimiColorHex) } }
-    @Published var glowGrokColorHex: String { didSet { persistGlow(glowGrokColorHex, PrefKey.glowGrokColorHex) } }
-    @Published var glowAntigravityColorHex: String { didSet { persistGlow(glowAntigravityColorHex, PrefKey.glowAntigravityColorHex) } }
-
-    /// 光晕色按家取（GlowController 点亮时用）
-    func glowColorHex(for kind: AgentKind) -> String {
-        switch kind {
-        case .claude: return glowClaudeColorHex
-        case .codex: return glowCodexColorHex
-        case .kimi: return glowKimiColorHex
-        case .grok: return glowGrokColorHex
-        case .antigravity: return glowAntigravityColorHex
-        }
-    }
-    /// 设置页取色器写回（与上面的读一一对应）
-    func setGlowColorHex(_ hex: String, for kind: AgentKind) {
-        switch kind {
-        case .claude: glowClaudeColorHex = hex
-        case .codex: glowCodexColorHex = hex
-        case .kimi: glowKimiColorHex = hex
-        case .grok: glowGrokColorHex = hex
-        case .antigravity: glowAntigravityColorHex = hex
-        }
     }
     @Published var glowBreathPeriod: Double { didSet { persistGlow(glowBreathPeriod, PrefKey.glowBreathPeriod) } }
     @Published var glowIntensity: Double { didSet { persistGlow(glowIntensity, PrefKey.glowIntensity) } }
@@ -439,8 +390,7 @@ final class SettingsStore: ObservableObject {
         launchAtLogin = Self.serviceStatus == .enabled
         PrefDefault.register()   // 易失域默认值，每次启动必须重注册（见 PreferenceKeys.swift）
         hideNotchInFullscreen = UserDefaults.standard.bool(forKey: PrefKey.hideNotchInFullscreen)
-        notchScreenMode = UserDefaults.standard.string(forKey: PrefKey.notchScreenMode)
-            .flatMap(NotchScreenMode.init(rawValue:)) ?? .all
+        notchScreenMode = Self.loadNotchScreenMode()
         weatherAlertsEnabled = UserDefaults.standard.object(forKey: WeatherAlertType.masterKey) as? Bool ?? true
         // 类型多选：有存值用存值（空数组 = 用户主动全清，尊重）；无存值默认全选
         weatherAlertTypes = UserDefaults.standard.stringArray(forKey: WeatherAlertType.typesKey)
@@ -454,10 +404,8 @@ final class SettingsStore: ObservableObject {
         brightnessHUDEnabled = UserDefaults.standard.bool(forKey: PrefKey.brightnessHUDEnabled)
         clipboardEnabled = UserDefaults.standard.bool(forKey: PrefKey.clipboardEnabled)
         clipboardLimit = UserDefaults.standard.integer(forKey: PrefKey.clipboardLimit)
-        // 菜单栏额度：沿用旧键（老用户开关状态原样保留，默认关）；家勾选无存值默认全家
+        // 菜单栏额度：沿用旧键（老用户开关状态原样保留，默认关）
         showUsageInMenuBar = UserDefaults.standard.bool(forKey: PrefKey.showUsageInMenuBar)
-        menuBarAgents = UserDefaults.standard.stringArray(forKey: PrefKey.menuBarAgents)
-            .map { Set($0.compactMap(AgentKind.init(rawValue:))) } ?? Set(AgentKind.allCases)
         let builtInLeft = NotchSlot(rawValue: UserDefaults.standard.string(forKey: PrefKey.notchLeftSlot) ?? "") ?? .memory
         let builtInRight = NotchSlot(rawValue: UserDefaults.standard.string(forKey: PrefKey.notchRightSlot) ?? "") ?? .weather
         leftSlot = builtInLeft
@@ -481,36 +429,8 @@ final class SettingsStore: ObservableObject {
         clockCardZones = savedCardZones.map { $0.compactMap(ClockZone.init(rawValue:)) }
             ?? ClockZone.defaultCardZones
         glowEnabled = UserDefaults.standard.bool(forKey: PrefKey.glowEnabled)
-        // 完成提醒勾选：有存值用存值；首启迁移以「当前装了钩子的家」为准——
-        // 总开关关着时钩子全被卸了、看不出用户勾过谁，按旧行为视为全勾
-        var alerts: Set<AgentKind>
-        if let raw = UserDefaults.standard.stringArray(forKey: PrefKey.alertAgents) {
-            alerts = Set(raw.compactMap(AgentKind.init(rawValue:)))
-        } else {
-            let installed = Set(AgentKind.allCases.filter { $0.supportsGlow && GlowHookInstaller.isInstalled($0) })
-            let glowOn = UserDefaults.standard.bool(forKey: PrefKey.glowEnabled)
-            alerts = (glowOn && !installed.isEmpty) ? installed : Set(AgentKind.allCases.filter(\.supportsGlow))
-        }
-        // 升级新接入提醒的家（如 Antigravity）默认勾上提醒，与 enabledAgents 的增量补勾同一口径：
-        // 只补没见过的家，用户对老家的取消原样保留。known 无存值 = 接入 Antigravity 之前的版本
-        let alertKnown = UserDefaults.standard.stringArray(forKey: PrefKey.alertKnownKinds)
-            .map { Set($0.compactMap(AgentKind.init(rawValue:))) } ?? [.claude, .codex, .grok, .kimi]
-        let freshAlert = Set(AgentKind.allCases.filter(\.supportsGlow)).subtracting(alertKnown).subtracting(alerts)
-        if !freshAlert.isEmpty {
-            alerts.formUnion(freshAlert)
-            UserDefaults.standard.set(alerts.map(\.rawValue).sorted(), forKey: PrefKey.alertAgents)
-        }
-        UserDefaults.standard.set(AgentKind.allCases.filter(\.supportsGlow).map(\.rawValue).sorted(),
-                                  forKey: PrefKey.alertKnownKinds)
-        alertAgents = alerts
-        let needsHookSync = !freshAlert.isEmpty
         agentAlertStyle = UserDefaults.standard.string(forKey: PrefKey.agentAlertStyle)
             .flatMap(AgentAlertStyle.init(rawValue:)) ?? .glow
-        glowClaudeColorHex = UserDefaults.standard.string(forKey: PrefKey.glowClaudeColorHex) ?? PrefDefault.glowClaudeColor
-        glowCodexColorHex = UserDefaults.standard.string(forKey: PrefKey.glowCodexColorHex) ?? PrefDefault.glowCodexColor
-        glowKimiColorHex = UserDefaults.standard.string(forKey: PrefKey.glowKimiColorHex) ?? PrefDefault.glowKimiColor
-        glowGrokColorHex = UserDefaults.standard.string(forKey: PrefKey.glowGrokColorHex) ?? PrefDefault.glowGrokColor
-        glowAntigravityColorHex = UserDefaults.standard.string(forKey: PrefKey.glowAntigravityColorHex) ?? PrefDefault.glowAntigravityColor
         glowBreathPeriod = UserDefaults.standard.double(forKey: PrefKey.glowBreathPeriod)
         glowIntensity = UserDefaults.standard.double(forKey: PrefKey.glowIntensity)
         glowThickness = UserDefaults.standard.double(forKey: PrefKey.glowThickness)
@@ -518,16 +438,14 @@ final class SettingsStore: ObservableObject {
         translateUseChatAPI = UserDefaults.standard.bool(forKey: PrefKey.translateUseChatAPI)
         translateProviderID = UserDefaults.standard.string(forKey: PrefKey.translateProviderID).flatMap(UUID.init(uuidString:))
         translateModel = UserDefaults.standard.string(forKey: PrefKey.translateModel) ?? ""
-        translateParallel = UserDefaults.standard.object(forKey: PrefKey.translateParallel) as? Bool ?? true
         translateEngine = UserDefaults.standard.string(forKey: PrefKey.translateEngine)
             ?? (SystemTranslator.isSupported ? "system" : "ai")
         translatePrompt = UserDefaults.standard.string(forKey: PrefKey.translatePrompt) ?? Self.defaultTranslatePrompt
-        translateThinking = UserDefaults.standard.object(forKey: PrefKey.translateThinking) as? Bool ?? true
         // Agent 勾选：有存值用存值；首启/升级则本机检测一次，检测到的默认全勾
         // （升级无感，大梁老师定）——目录 stat 检查毫秒级，不会拖慢启动
         let detected = Set(AgentProbe.detect().filter(\.installed).map(\.kind))
         if let raw = UserDefaults.standard.stringArray(forKey: AgentKind.selectionKey) {
-            // 升级新增的家（如 kimi）不在历史 known 集里：检测到即补勾一次，老家的勾选原样保留。
+            // 升级新增的家（如 Antigravity）不在历史 known 集里：检测到即补勾一次，老家的勾选原样保留。
             // known 无存值 = M1 老版本（当时只有 claude/codex/grok 三家）
             let known = UserDefaults.standard.stringArray(forKey: AgentKind.knownKey)
                 .map { Set($0.compactMap(AgentKind.init(rawValue:))) } ?? [.claude, .codex, .grok]
@@ -569,8 +487,6 @@ final class SettingsStore: ObservableObject {
             if let d = try? JSONEncoder().encode(def) { UserDefaults.standard.set(d, forKey: PrefKey.clipboardShortcut) }
             UserDefaults.standard.set(true, forKey: PrefKey.clipboardShortcutInitialized)
         }
-        // 补勾了新家的提醒：init 里赋值不触发 didSet，得手动把钩子装上
-        if needsHookSync { syncAlertHooks() }
     }
 
     private func applyLaunchAtLogin() {

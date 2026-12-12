@@ -58,7 +58,7 @@ final class AgentCompletionStore: ObservableObject {
 
     /// 切到某个 App 的最前台：卡若是在等你回这个 App，收起（与光晕熄灭同一口径）。
     ///
-    /// 宿主抓空时退到这家桌面版；连桌面版都没有（如 Kimi 且宿主探测失败）就无从知道该等谁，
+    /// 宿主抓空时退到这家桌面版；连桌面版都没有（如 Grok 且宿主探测失败）就无从知道该等谁，
     /// 切到任意 App 即收——不留一张永远收不掉的卡
     func dismiss(activated bundleID: String) {
         withdraw { notice in

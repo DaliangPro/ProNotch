@@ -69,8 +69,8 @@ final class AgentActivityStoreTests: XCTestCase {
     /// 状态会永远卡在「工作中」。超时兜底必须能自己把它扫掉
     func test超时未收到收工信号则自行归为空闲() {
         let store = AgentActivityStore(staleAfter: 0.05)
-        store.markBusy(.kimi, session: "s1")
-        XCTAssertEqual(store.working, [.kimi])
+        store.markBusy(.grok, session: "s1")
+        XCTAssertEqual(store.working, [.grok])
 
         Thread.sleep(forTimeInterval: 0.1)
         // 任一次记账都会顺手清理过期项（定时器是 60 秒一轮，测试里不等它）
@@ -95,7 +95,7 @@ final class AgentActivityStoreTests: XCTestCase {
         store.markBusy(.claude, session: "s2")
         store.markBusy(.grok, session: "g1")
 
-        store.applyAgentSelection([.grok, .codex, .kimi])
+        store.applyAgentSelection([.grok, .codex, .antigravity])
         XCTAssertEqual(store.working, [.grok], "只清取消掉的那家，别家不受牵连")
     }
 }

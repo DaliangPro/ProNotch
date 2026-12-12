@@ -103,10 +103,6 @@ final class GlowController: ObservableObject {
         panels = []
     }
 
-    func color(for source: AgentKind) -> Color {
-        Color(hex: settings.glowColorHex(for: source))
-    }
-
     // MARK: - 点亮 / 熄灭
 
     /// 真实完成信号（pronotch://done?source=…）→ 完成提醒（光晕或顶部弹窗）
@@ -115,8 +111,7 @@ final class GlowController: ObservableObject {
         // 三道闸每一道都埋一条日志。
         //
         // 原来三种拦截全是静默 return，「跑完了怎么没亮」在界面之外没有任何可观测点，
-        // 只能靠读代码猜（大梁老师 2026-07-31 报 Kimi 在 Ghostty 跑完没光晕，
-        // 排查到这里才发现根本分不清是没投递到、还是投递了被挡）
+        // 只能靠读代码猜（分不清是没投递到、还是投递了被挡）
         guard settings.glowEnabled else {
             AppLog.glow.debug("完成提醒：光晕总开关关着，\(source.rawValue, privacy: .public) 不点亮")
             return
@@ -137,7 +132,7 @@ final class GlowController: ObservableObject {
         if settings.agentAlertStyle == .card {
             completionCards?.present(
                 AgentCompletionNotice(source: source, session: session, host: hostID, project: project,
-                                      tintHex: settings.glowColorHex(for: source)))
+                                      tintHex: source.tintHex))
             return
         }
         AppLog.glow.debug("完成提醒：点亮 \(source.rawValue, privacy: .public) 宿主 \(hostID ?? "-", privacy: .public)")
@@ -178,7 +173,7 @@ final class GlowController: ObservableObject {
         guard !wasPreviewing else { return }
         cards.present(
             AgentCompletionNotice(source: source, session: AgentCompletionNotice.previewSession, host: nil,
-                                  project: "预览效果", tintHex: settings.glowColorHex(for: source)))
+                                  project: "预览效果", tintHex: source.tintHex))
         previewingSource = source
     }
 
@@ -202,7 +197,7 @@ final class GlowController: ObservableObject {
         if panels.isEmpty { setupPanels() }   // 惰性建：首次点亮（或上次熄灭拆除后）才创建覆盖窗
         activeSource = source
         activeMode = mode
-        activeColor = color(for: source)
+        activeColor = source.tint
         fadeTarget = 1
         startLoopIfNeeded()
     }
@@ -219,7 +214,7 @@ final class GlowController: ObservableObject {
         if bid != Bundle.main.bundleIdentifier { completionCards?.dismiss(activated: bid) }
         guard activeMode == .alert, let source = activeSource else { return }
         // 集合空(旧 hook 没报宿主)回退到该来源桌面版 bundle id；
-        // 连桌面版都没有（如 Kimi 且宿主探测失败）→ 无从知道该等谁，切到任意 App 即熄灭，不留永灭不掉的光晕
+        // 连桌面版都没有（如 Grok 且宿主探测失败）→ 无从知道该等谁，切到任意 App 即熄灭，不留永灭不掉的光晕
         let targets = activeHosts.isEmpty ? Set([source.appBundleID].compactMap { $0 }) : activeHosts
         guard targets.isEmpty || targets.contains(bid) else { return }
         dismiss()
@@ -280,7 +275,7 @@ final class GlowController: ObservableObject {
             if activeMode == .alert, !GlowHookInstaller.isInstalled(source) {
                 dismiss()
             } else {
-                activeColor = color(for: source)
+                activeColor = source.tint
             }
         }
     }

@@ -38,10 +38,10 @@ final class SuperScreenshotController {
         let provider: () -> (ScreenshotTranslator.Config, String, String)? = { [weak self] in
             guard let s = self?.settings else { return nil }
             let c = s.resolvedTranslateConfig
+            // 长文分块并发、深度思考关：翻译是短句进短句出，思考纯属白等
             return (.init(baseURL: c.baseURL, apiKey: c.apiKey, model: c.model,
-                          parallel: s.translateParallel,
                           useSystemEngine: s.translateEngine == "system",
-                          thinking: s.translateThinking,
+                          thinking: false,
                           keyPending: c.keyPending),
                     s.translateTargetLang, s.translatePrompt)
         }

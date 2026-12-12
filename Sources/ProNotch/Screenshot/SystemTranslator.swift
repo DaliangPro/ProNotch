@@ -39,44 +39,6 @@ enum SystemTranslator {
     }
 }
 
-/// 语言包下载引导（设置页内嵌的 1×1 隐形视图）：把 request 设为 [源码, 目标码] 即触发
-/// `prepareTranslation()` —— 系统在承载窗口（设置窗）上弹出官方下载确认框，无需跳系统设置。
-struct LanguagePackDownloader: View {
-    @Binding var request: [String]?
-
-    var body: some View {
-        if #available(macOS 15.0, *) {
-            LanguagePackDownloaderCore(request: $request)
-        } else {
-            Color.clear.frame(width: 1, height: 1)
-        }
-    }
-}
-
-#if canImport(Translation)
-@available(macOS 15.0, *)
-private struct LanguagePackDownloaderCore: View {
-    @Binding var request: [String]?
-    @State private var config: TranslationSession.Configuration?
-
-    var body: some View {
-        Color.clear
-            .frame(width: 1, height: 1)
-            .translationTask(config) { session in
-                do { try await session.prepareTranslation() }   // 弹系统下载确认；已装则直接返回
-                catch { AppLog.screenshot.error("语言包下载引导取消/失败: \(LogRedaction.code(error), privacy: .public) \(error.localizedDescription, privacy: .private)") }
-                config = nil
-                request = nil          // 复位，同时通知设置页刷新安装状态
-            }
-            .onChange(of: request) { _, new in
-                guard let new, new.count == 2 else { return }
-                config = TranslationSession.Configuration(source: Locale.Language(identifier: new[0]),
-                                                          target: Locale.Language(identifier: new[1]))
-            }
-    }
-}
-#endif
-
 #if canImport(Translation)
 @available(macOS 15.0, *)
 @MainActor

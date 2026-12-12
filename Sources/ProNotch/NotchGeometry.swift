@@ -1,38 +1,28 @@
 import AppKit
 
-/// 刘海在哪些屏幕上显示（设置页可选）
-enum NotchScreenMode: String, CaseIterable {
-    case all, primary, secondary
+/// 刘海在哪类屏上显示：内置屏（真刘海）、外接屏（假刘海）各一个开关。
+/// 与设置页预览、左右槽位用同一套「内置 / 外接」说法——合盖接外接屏时「主屏」就是外接屏，
+/// 按主副屏分会和槽位对不上
+struct NotchScreenMode: Equatable {
+    var builtIn: Bool
+    var external: Bool
 
-    var title: String {
-        switch self {
-        case .all: return "全部屏幕"
-        case .primary: return "仅主屏幕"
-        case .secondary: return "仅副屏幕"
-        }
-    }
+    static let all = NotchScreenMode(builtIn: true, external: true)
 }
 
 @MainActor
 enum NotchGeometry {
-    /// 按设置筛选出要建刘海的屏幕。
-    /// 「主屏」取 NSScreen.screens.first（菜单栏所在那块）而非 NSScreen.main——
-    /// 后者是「当前有键盘焦点」的屏，会随鼠标点击在屏间跳，刘海会跟着漂移。
-    /// 选了「仅副屏」却只剩一块屏时退回主屏：否则刘海整个消失，用户只会当成 App 坏了
+    /// 按设置筛选出要建刘海的屏幕（safeAreaInsets.top > 0 即内置屏真刘海）
     static func screens(for mode: NotchScreenMode) -> [NSScreen] {
-        dedupeMirrored(pick(NSScreen.screens, mode: mode), frame: { $0.frame })
+        dedupeMirrored(pick(NSScreen.screens, mode: mode, isBuiltIn: { $0.safeAreaInsets.top > 0 }),
+                       frame: { $0.frame })
     }
 
-    /// 纯筛选（可单测）：列表首项即主屏，与 NSScreen.screens 的约定一致
-    nonisolated static func pick<T>(_ all: [T], mode: NotchScreenMode) -> [T] {
-        guard let primary = all.first else { return [] }
-        switch mode {
-        case .all: return all
-        case .primary: return [primary]
-        case .secondary:
-            let rest = Array(all.dropFirst())
-            return rest.isEmpty ? [primary] : rest
-        }
+    /// 纯筛选（可单测）。筛完一块不剩时全部保留：比如关了内置屏又拔掉外接屏，
+    /// 刘海整个消失的话用户只会当成 App 坏了
+    nonisolated static func pick<T>(_ all: [T], mode: NotchScreenMode, isBuiltIn: (T) -> Bool) -> [T] {
+        let kept = all.filter { isBuiltIn($0) ? mode.builtIn : mode.external }
+        return kept.isEmpty ? all : kept
     }
 
     /// 去掉镜像重复：镜像显示时 `NSScreen.screens` 会返回多块 `frame` 完全相同的屏，

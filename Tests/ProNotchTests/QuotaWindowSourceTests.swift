@@ -69,53 +69,12 @@ final class QuotaLongestWindowTests: XCTestCase {
 
     func test两窗取周窗() {
         let q = ServiceQuota(primary: w(300, 90), secondary: w(10080, 30))
-        XCTAssertEqual(q.longestWindow?.usedPercent, 30, "Claude / Kimi 收起态原先露的是 5 小时窗")
+        XCTAssertEqual(q.longestWindow?.usedPercent, 30, "Claude 收起态原先露的是 5 小时窗")
     }
 
     func test只有一窗就取它() {
         XCTAssertEqual(ServiceQuota(primary: w(10080, 50)).longestWindow?.usedPercent, 50)
         XCTAssertNil(ServiceQuota().longestWindow)
-    }
-}
-
-/// Kimi 两条凭据路线（客户端 API Key / CLI refresh_token）
-final class KimiQuotaSourceTests: XCTestCase {
-    /// 结构取自 Kimi 3.2.8 的 daimon-share/daimon/kimi-code-key.json（值已替换）
-    func test客户端Key文件解析() {
-        let json = #"{"v":2,"keys":[{"userId":"u1","apiKey":"sk-kimi-aaa","keyId":"k1"},{"userId":"u2","apiKey":""}]}"#
-        XCTAssertEqual(KimiQuotaLoader.clientAPIKeys(from: Data(json.utf8)), ["sk-kimi-aaa"], "空 Key 不拿去白请求")
-    }
-
-    func test客户端Key文件损坏返回空() {
-        XCTAssertEqual(KimiQuotaLoader.clientAPIKeys(from: Data("not json".utf8)), [])
-        XCTAssertEqual(KimiQuotaLoader.clientAPIKeys(from: Data(#"{"v":2}"#.utf8)), [])
-    }
-
-    func test有网络类失败就报它不叫人重登() {
-        let failures = [
-            KimiQuotaLoader.Failure(message: "Kimi 客户端登录已失效，打开 Kimi 重新登录", isAuth: true),
-            KimiQuotaLoader.Failure(message: "无法连接 Kimi 认证服务", isAuth: false),
-        ]
-        XCTAssertEqual(KimiQuotaLoader.combinedError(failures), "无法连接 Kimi 认证服务")
-    }
-
-    func test只有一条路线失效就报那条的说法() {
-        let cli = KimiQuotaLoader.Failure(message: "Kimi 登录已过期，在终端重新 kimi login", isAuth: true)
-        XCTAssertEqual(KimiQuotaLoader.combinedError([cli]), cli.message)
-        XCTAssertEqual(KimiQuotaLoader.combinedError([cli, cli]), cli.message, "同一句不重复拼")
-    }
-
-    func test两条路线都失效就把两个入口都说出来() {
-        let s = KimiQuotaLoader.combinedError([
-            KimiQuotaLoader.Failure(message: "Kimi 客户端登录已失效，打开 Kimi 重新登录", isAuth: true),
-            KimiQuotaLoader.Failure(message: "Kimi 登录已过期，在终端重新 kimi login", isAuth: true),
-        ])
-        XCTAssertTrue(s.contains("Kimi 客户端") && s.contains("kimi login"))
-    }
-
-    func test只装客户端也算已安装() {
-        XCTAssertTrue(AgentKind.kimi.installMarkers.contains(KimiQuotaLoader.clientDataDir))
-        XCTAssertEqual(AgentKind.codex.installMarkers, [AgentKind.codex.homeDir])
     }
 }
 

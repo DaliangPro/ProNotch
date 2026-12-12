@@ -42,11 +42,11 @@ final class AgentSelectionTests: XCTestCase {
     // MARK: - 能力矩阵（界面按此诚实渲染：不支持的能力不显示、不假装）
 
     func test能力矩阵与产品口径一致() {
-        // 额度：全支持（Kimi 走 CLI 内置 managed-usage 同款接口，Antigravity 走 agy usage）
+        // 额度：全支持（Antigravity 走 agy usage）
         for kind in AgentKind.allCases {
             XCTAssertTrue(kind.supportsQuota, "\(kind) 应支持额度查询")
         }
-        // 完成钩子：全有（Claude Stop / Codex notify / Grok hooks 目录 / Kimi config.toml /
+        // 完成钩子：全有（Claude Stop / Codex notify / Grok hooks 目录 /
         // Antigravity ~/.gemini/config/hooks.json）
         XCTAssertEqual(AgentKind.allCases.filter(\.supportsGlow), AgentKind.allCases)
     }
@@ -56,8 +56,8 @@ final class AgentSelectionTests: XCTestCase {
     func test新家已安装才补勾() {
         let (enabled, known) = AgentKind.mergeNewlyDetected(
             current: [.claude], known: [.claude, .codex, .grok],
-            detectedInstalled: [.claude, .kimi])
-        XCTAssertEqual(enabled, [.claude, .kimi], "没见过且已安装的 Kimi 补勾一次")
+            detectedInstalled: [.claude, .antigravity])
+        XCTAssertEqual(enabled, [.claude, .antigravity], "没见过且已安装的 Antigravity 补勾一次")
         XCTAssertEqual(known, Set(AgentKind.allCases), "合并后全部家标记为已见过")
     }
 
@@ -65,7 +65,7 @@ final class AgentSelectionTests: XCTestCase {
         let (enabled, _) = AgentKind.mergeNewlyDetected(
             current: [.claude], known: [.claude, .codex, .grok],
             detectedInstalled: [.claude])
-        XCTAssertEqual(enabled, [.claude], "没装 KimiCode 就不该冒出勾选")
+        XCTAssertEqual(enabled, [.claude], "没装 Antigravity 就不该冒出勾选")
     }
 
     func test用户取消过的老家不复活() {
@@ -73,51 +73,6 @@ final class AgentSelectionTests: XCTestCase {
             current: [], known: Set(AgentKind.allCases),
             detectedInstalled: [.claude, .codex])
         XCTAssertEqual(enabled, [], "见过的家即使检测到已安装，也尊重用户的取消")
-    }
-}
-
-/// Kimi 用量接口响应解析（fixture 取自 2026-07-19 真实响应，字段结构与官方 CLI 解析器对齐）
-final class KimiQuotaParseTests: XCTestCase {
-    private let fixture: [String: Any] = [
-        "user": ["userId": "co63xxx", "region": "REGION_CN",
-                 "membership": ["level": "LEVEL_INTERMEDIATE"]],
-        "usage": ["limit": "100", "used": "32", "remaining": "68",
-                  "resetTime": "2026-07-23T15:30:47.920838Z"],
-        "limits": [[
-            "window": ["duration": 300, "timeUnit": "TIME_UNIT_MINUTE"],
-            "detail": ["limit": "100", "used": "3", "remaining": "97",
-                       "resetTime": "2026-07-19T18:30:47.920838Z"],
-        ]],
-        "parallel": ["limit": "20"],
-    ]
-
-    func test真实响应解析() {
-        let q = KimiQuotaLoader.parse(fixture)
-        XCTAssertEqual(q?.plan, "Allegretto",
-                       "LEVEL_INTERMEDIATE = Allegretto 套餐（大梁老师账号核实的官方档位名）")
-        XCTAssertEqual(q?.primary?.windowMinutes, 300, "5 小时滚动窗做主窗")
-        XCTAssertEqual(q?.primary?.usedPercent, 3, "字符串数值 \"3\"/\"100\" 要能算成百分比")
-        XCTAssertEqual(q?.secondary?.windowMinutes, 10080, "usage 总量行是周窗")
-        XCTAssertEqual(q?.secondary?.usedPercent, 32)
-        XCTAssertNotNil(q?.secondary?.resetsAt, "6 位微秒的 resetTime 必须能解析")
-    }
-
-    func test微秒时间戳截断解析() {
-        let d = KimiQuotaLoader.parseResetTime("2026-07-23T15:30:47.920838Z")
-        XCTAssertEqual(d?.timeIntervalSince1970 ?? 0, 1_784_820_647.92, accuracy: 0.01)
-        XCTAssertNotNil(KimiQuotaLoader.parseResetTime("2026-07-23T15:30:47Z"), "无小数也要能解")
-    }
-
-    func testUsed缺失用remaining补() {
-        let obj: [String: Any] = ["usage": ["limit": 100, "remaining": 40]]
-        XCTAssertEqual(KimiQuotaLoader.parse(obj)?.primary?.usedPercent, 60,
-                       "used 缺失时按 limit−remaining 补出，且数字型数值也要能收")
-    }
-
-    func test结构不识别返回nil() {
-        XCTAssertNil(KimiQuotaLoader.parse(["user": ["userId": "x"]]))
-        XCTAssertNil(KimiQuotaLoader.parse(["usage": ["limit": "0", "used": "0"]]),
-                     "limit 为 0 视为无效窗口，不渲染除零的假数据")
     }
 }
 
@@ -146,9 +101,9 @@ final class NotchTabVisibilityTests: XCTestCase {
                        fullOrder, "Claude 支持额度，额度页显示")
     }
 
-    func test勾Kimi时四页全显() {
-        XCTAssertEqual(NotchViewModel.visibleTabs(order: fullOrder, enabled: [.kimi], widgetsVisible: true),
-                       fullOrder, "Kimi 支持额度")
+    func test勾Antigravity时四页全显() {
+        XCTAssertEqual(NotchViewModel.visibleTabs(order: fullOrder, enabled: [.antigravity], widgetsVisible: true),
+                       fullOrder, "Antigravity 支持额度")
     }
 
     func test显隐只过滤不改相对顺序() {

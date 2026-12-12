@@ -3,10 +3,7 @@ import ApplicationServices
 import CoreGraphics
 import CoreLocation
 
-/// 设置页要展示的三种系统权限。
-///
-/// 此前三处权限要么一句灰字要么什么都没有，屏幕录制更是截图最常见的故障点却无处可见
-///（2026-09-21 产品审阅第 6 条）。现在通用页集中列三项，功能页只在未授权时弹一行警告
+/// 设置页用到的三种系统权限：功能页在未授权时弹一行警告
 enum PermissionKind {
     /// 辅助功能：音量 / 亮度提示接管按键
     case accessibility
@@ -20,15 +17,6 @@ enum PermissionKind {
         case .accessibility: return "辅助功能"
         case .location: return "定位"
         case .screenRecording: return "屏幕录制"
-        }
-    }
-
-    /// 它管的那个功能的图标（通用页权限行的行首图标，代替文字说明）
-    var featureIcon: String {
-        switch self {
-        case .accessibility: return "speaker.wave.2"
-        case .location: return "cloud.sun"
-        case .screenRecording: return "crop"
         }
     }
 

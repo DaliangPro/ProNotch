@@ -76,7 +76,7 @@ private struct QuotaCard: View {
                 BrandIcon(polys: polys)
                     .foregroundColor(iconColor)
                     .frame(width: 13, height: 13)
-                // 标题可截断（"Kimi Code" → "Kimi C…"），套餐名锁单行整体保留——
+                // 标题可截断（"Antigravity" → "Antigra…"），套餐名锁单行整体保留——
                 // 卡多变窄时绝不允许套餐名折行（掉字母）
                 Text(title).font(DS.title).foregroundColor(DS.ink1)
                     .lineLimit(1)

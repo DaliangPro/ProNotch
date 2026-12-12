@@ -24,15 +24,27 @@ struct NotchPage: View {
             .contains(.clock)
     }
 
-    /// 只剩一类屏时，左/右两行必须落到那一类上（否则改了看不见效果）
+    /// 正在改的这块屏显不显示刘海。不许两类都关：关掉最后一个开着的等于让刘海消失
+    private var shownOnEditingScreen: Binding<Bool> {
+        Binding(get: { editingExternal ? settings.notchScreenMode.external : settings.notchScreenMode.builtIn },
+                set: { on in
+                    var mode = settings.notchScreenMode
+                    if editingExternal { mode.external = on } else { mode.builtIn = on }
+                    guard mode.builtIn || mode.external else { return }
+                    settings.notchScreenMode = mode
+                })
+    }
+
+    /// 只接着一类屏时，左/右两行必须落到那一类上（否则改了看不见效果）
     private func syncEditingScreen() {
         let kinds = screenKinds
         if !kinds.builtIn { editingExternal = true }
         if kinds.external == nil { editingExternal = false }
     }
 
+    /// 此刻接着哪几类屏（不看显示开关：关掉的屏也要能在预览里重新打开）
     private var screenKinds: (builtIn: Bool, external: CGSize?) {
-        NotchGeometry.screenKinds(for: settings.notchScreenMode)
+        NotchGeometry.screenKinds(for: .all)
     }
 
     var body: some View {
@@ -40,14 +52,27 @@ struct NotchPage: View {
             SectionLabel(text: "收起时两侧")
             SettingsCard {
                 // 内置屏、外接屏各一套槽位（大梁老师 2026-12-10：信息可以只放在某一块屏上）。
-                // 两类屏都在用时预览里两块并排，点哪块，下面左/右两行就改哪块
-                NotchPreview(editingExternal: $editingExternal)
-                    .padding(.horizontal, 14).padding(.top, 16).padding(.bottom, 6)
-                SettingsRow(title: "左侧") {
-                    SegmentedPicker(options: NotchSlot.allCases, title: { $0.title }, selection: leftBinding)
+                // 两类屏都接着时顶上选屏，预览只画选中那块，下面几行都改这一块；只接一块屏时不出现选屏和显示开关
+                let both = screenKinds.builtIn && screenKinds.external != nil
+                if both {
+                    SettingsRow(title: "屏幕") {
+                        SegmentedPicker(options: [false, true], title: { $0 ? "外接屏" : "内置屏" },
+                                        selection: $editingExternal)
+                    }
                 }
-                SettingsRow(title: "右侧") {
-                    SegmentedPicker(options: NotchSlot.allCases, title: { $0.title }, selection: rightBinding)
+                NotchPreview(external: editingExternal)
+                    .padding(.horizontal, 14).padding(.top, both ? 4 : 16).padding(.bottom, 6)
+                if both {
+                    SettingsRow(title: "在这块屏显示") { ThemedSwitch(isOn: shownOnEditingScreen) }
+                }
+                // 这块屏关着时左右槽位没有意义，收起来
+                if !both || shownOnEditingScreen.wrappedValue {
+                    SettingsRow(title: "左侧") {
+                        SegmentedPicker(options: NotchSlot.allCases, title: { $0.title }, selection: leftBinding)
+                    }
+                    SettingsRow(title: "右侧") {
+                        SegmentedPicker(options: NotchSlot.allCases, title: { $0.title }, selection: rightBinding)
+                    }
                 }
                 if anyClockSlot {
                     SettingsRow(title: "时区") {
@@ -63,10 +88,6 @@ struct NotchPage: View {
             SectionLabel(text: "显示")
             SettingsCard {
                 SettingsRow(title: "全屏时隐藏") { ThemedSwitch(isOn: $settings.hideNotchInFullscreen) }
-                SettingsRow(title: "显示在") {
-                    SegmentedPicker(options: NotchScreenMode.allCases, title: { $0.title },
-                                    selection: $settings.notchScreenMode)
-                }
             }
 
             SectionLabel(text: "组件页")
@@ -155,7 +176,6 @@ struct NotchPage: View {
             refreshPermissions()
             syncEditingScreen()
         }
-        .onChange(of: settings.notchScreenMode) { _, _ in syncEditingScreen() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             refreshPermissions()
         }

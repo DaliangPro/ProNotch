@@ -89,7 +89,7 @@ final class StoreRefreshGenerationTests: XCTestCase {
     }
 
     func test快速切换勾选集_只发布最后一代的结果() async {
-        setEnabled([.claude, .codex, .grok, .kimi])
+        setEnabled([.claude, .codex, .grok, .antigravity])
         let loader = ScriptedUsageLoader([
             UsageSnapshot(claude: quota("第 1 代")),
             UsageSnapshot(claude: quota("第 2 代")),
@@ -112,7 +112,7 @@ final class StoreRefreshGenerationTests: XCTestCase {
         XCTAssertEqual(store.claude?.plan, "第 3 代", "只有最后一代的结果可以落地")
         XCTAssertNil(store.codex)
         XCTAssertNil(store.grok)
-        XCTAssertNil(store.kimi)
+        XCTAssertNil(store.antigravity)
     }
 
     func test取消刷新后_refreshing必须复位() async {

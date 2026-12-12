@@ -181,6 +181,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         GlowHookInstaller.cleanCodexHooksOrphan()
         // 旧版本装过、现已不用的钩子与脚本：排在迁移之后，配置里的引用摘干净了才删脚本
         GlowHookInstaller.removeRetiredHooks()
+        // 点亮即提醒：把各家钩子对齐到「总开关 ∧ 已点亮」
+        env.settings.syncAlertHooks()
 
         // 注：曾在此预热系统翻译（翻个 "Hi" 焐热 session），但未装目标语言包时预热会触发系统
         // 「下载语言包」弹框、出现在屏幕左下角，用户没主动翻译却被打扰。已移除——首次截图翻译
@@ -274,7 +276,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         let session = items?.first(where: { $0.name == "session" })?.value ?? ""
         // host 偶发抓空（Claudian 的 claude 有时没挂在 Obsidian 进程链下）→ 复用该会话之前抓对过的宿主，
         // 不回退桌面版；否则光晕的 activeHosts 记成桌面版，切回 Obsidian 匹配不上、熄不掉
-        // source 参数即 AgentKind 的 rawValue（claude/codex/kimi/grok），支持光晕的家统一走这一条路
+        // source 参数即 AgentKind 的 rawValue（claude/codex/grok/antigravity），支持光晕的家统一走这一条路
         guard let kind = source.flatMap(AgentKind.init(rawValue:)), kind.supportsGlow else { return }
 
         // 开工信号到此为止：只更新槽位要的活动状态，不碰光晕

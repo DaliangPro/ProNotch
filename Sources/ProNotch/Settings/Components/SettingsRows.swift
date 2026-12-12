@@ -102,38 +102,17 @@ struct SettingsRow<Trailing: View>: View {
     }
 }
 
-/// 上下排的行：标题在上、内容在下（控件太宽放不进一行时用，如四家选片）
-struct SettingsVRow<Content: View>: View {
-    let title: String
-    var subtitle: String? = nil
-    @ViewBuilder var content: Content
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.system(size: 13)).foregroundColor(SettingsTheme.text)
-                if let subtitle {
-                    Text(subtitle).font(.system(size: 12)).foregroundColor(SettingsTheme.textMuted)
-                }
-            }
-            content
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, SettingsRowMetrics.inset).padding(.vertical, 11)
-    }
-}
-
-/// 未授权 / 出错时才出现的警告行：红字 + 一个操作
+/// 未授权 / 出错时才出现的警告行：红字 + 可选的一个操作
 struct WarningRow: View {
     let text: String
-    let action: String
-    let onAction: () -> Void
+    var action: String? = nil
+    var onAction: () -> Void = {}
     var body: some View {
         HStack(spacing: 12) {
             Text(text).font(.system(size: 13)).foregroundColor(SettingsTheme.danger)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 8)
-            TextButton(title: action, action: onAction)
+            if let action { TextButton(title: action, action: onAction) }
         }
         .padding(.horizontal, 14).padding(.vertical, 11)
     }
@@ -296,6 +275,49 @@ struct IconLinkButton: View {
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
+        .help(help)
+    }
+}
+
+/// 圆形图标按钮（与 IconLinkButton 同款外观），点了执行动作而不是开链接
+struct IconButton: View {
+    let icon: String
+    let help: String
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: icon).font(.system(size: 11, weight: .medium))
+                .foregroundColor(SettingsTheme.text)
+                .frame(width: 26, height: 26)
+                .background(Circle().fill(Color.white.opacity(hovering ? 0.16 : 0.1)))
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .help(help)
+    }
+}
+
+/// 只有图标的开关磁贴：开 = 品牌彩色图标 + 亮底，关 = 灰色图标 + 几乎看不见的底。
+/// 状态靠「有没有颜色」一眼分清，名字放在悬停提示里
+struct IconTile<Icon: View>: View {
+    let isOn: Bool
+    let help: String
+    let action: () -> Void
+    @ViewBuilder var icon: Icon
+
+    var body: some View {
+        Button(action: action) {
+            icon
+                .frame(width: 48, height: 38)
+                .background(RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(isOn ? SettingsTheme.tileOn : SettingsTheme.fillOff))
+                .contentShape(Rectangle())
+                .animation(.easeOut(duration: 0.15), value: isOn)
+        }
+        .buttonStyle(.plain)
         .help(help)
     }
 }

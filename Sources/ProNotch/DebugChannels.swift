@@ -460,9 +460,6 @@ extension AppDelegate {
         codex.topTasks = tasks([("Codex 对话", 30), ("代码检查", 12), ("文档整理", 8)])
         var grok = ServiceQuota(plan: "SuperGrok", primary: w(18, 10080, 100), dataAt: Date())
         grok.topTasks = tasks([("Grok 会话", 10)])
-        var kimi = ServiceQuota(plan: "Allegretto", primary: w(0, 300, 3),
-                                secondary: w(39, 10080, 20), dataAt: Date())
-        kimi.topTasks = tasks([("Kimi 会话", 20), ("资料整理", 9)])
         // Antigravity：两个模型组各一对 5 小时窗 + 周窗（形状照 2026-12-12 agy usage --json 实测）
         func g(_ pct: Double, _ minutes: Int, _ hours: Double, _ group: String) -> QuotaWindow {
             var x = w(pct, minutes, hours); x.group = group; return x
@@ -470,7 +467,7 @@ extension AppDelegate {
         var antigravity = ServiceQuota(primary: g(19, 300, 1.7, "Gemini"),
                                        secondary: g(26, 10080, 13.7, "Gemini"), dataAt: Date())
         antigravity.scopedWindows = [g(0, 300, 5, "Claude"), g(19, 10080, 111, "Claude")]
-        return UsageSnapshot(codex: codex, claude: claude, grok: grok, kimi: kimi, antigravity: antigravity)
+        return UsageSnapshot(codex: codex, claude: claude, grok: grok, antigravity: antigravity)
     }
 
     /// `-notchHUD` 的档位表：档位名 → 要摆上去的那一帧
@@ -488,18 +485,18 @@ extension AppDelegate {
         case "任务完成无项目":
             // 老脚本没带项目名、会话表里也查不到：项目那行退一句通用文案
             return AgentCompletionNotice(source: .codex, session: AgentCompletionNotice.previewSession,
-                                         host: nil, project: "", tintHex: PrefDefault.glowCodexColor)
+                                         host: nil, project: "", tintHex: AgentKind.codex.tintHex)
         case "任务完成长名":
             // 对话名常是首句提问，一行放不下：核对标题截断不挤掉右侧箭头
             return AgentCompletionNotice(source: .claude, session: AgentCompletionNotice.previewSession,
                                          host: "com.mitchellh.ghostty",
                                          project: "修复截图翻译框选单个词时改走查词模式，并补上单元测试",
-                                         tintHex: PrefDefault.glowClaudeColor)
+                                         tintHex: AgentKind.claude.tintHex)
         default:
             // 宿主给真实 bundle id，卡底那行才拍得出「点击回到 Ghostty」
             return AgentCompletionNotice(source: .claude, session: AgentCompletionNotice.previewSession,
                                          host: "com.mitchellh.ghostty", project: "ProNotch",
-                                         tintHex: PrefDefault.glowClaudeColor)
+                                         tintHex: AgentKind.claude.tintHex)
         }
     }
 

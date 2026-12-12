@@ -298,8 +298,8 @@ struct ModelSwitcher: View {
             .frame(height: listHeight)
             Color.clear.frame(height: 4)
             SwitcherFooter {
-                // 打开应用「设置」窗口并直接定位到「AI 闪问」页（不在刘海内展开表单）
-                settings.pendingSection = SettingsSection.chat.rawValue
+                // 打开应用「设置」窗口并直接定位到「AI」页（不在刘海内展开表单）
+                settings.pendingSection = SettingsSection.ai.rawValue
                 quickActions.openAppSettings()
                 vm.collapseNow()   // 收起刘海，别挡住弹出的设置窗口
                 showList = false

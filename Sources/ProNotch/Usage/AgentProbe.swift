@@ -7,7 +7,7 @@ import SwiftUI
 /// 各家能力不同（supportsQuota / supportsGlow），界面按能力诚实渲染：
 /// 不支持的能力不显示、不假装。零能力的「仅发现」工具见 `DiscoveredTool`，不进本枚举。
 enum AgentKind: String, CaseIterable, Identifiable, Codable {
-    case claude, codex, grok, kimi, antigravity
+    case claude, codex, grok, antigravity
     var id: String { rawValue }
 
     var displayName: String {
@@ -15,7 +15,6 @@ enum AgentKind: String, CaseIterable, Identifiable, Codable {
         case .claude: return "Claude Code"
         case .codex: return "Codex"
         case .grok: return "Grok"
-        case .kimi: return "Kimi Code"
         case .antigravity: return "Antigravity"
         }
     }
@@ -25,7 +24,6 @@ enum AgentKind: String, CaseIterable, Identifiable, Codable {
         case .claude: return "Claude"
         case .codex: return "Codex"
         case .grok: return "Grok"
-        case .kimi: return "Kimi"
         case .antigravity: return "Antigravity"
         }
     }
@@ -36,21 +34,20 @@ enum AgentKind: String, CaseIterable, Identifiable, Codable {
         case .claude: return BrandIconPaths.claude
         case .codex: return BrandIconPaths.openai
         case .grok: return BrandIconPaths.grok
-        case .kimi: return BrandIconPaths.kimi
         case .antigravity: return BrandIconPaths.antigravity
         }
     }
 
-    /// 品牌色（额度页卡片图标 / 菜单栏面板着色共用）
-    var tint: Color {
+    /// 品牌色（额度页卡片图标 / 菜单栏面板 / 完成提醒的光晕与弹窗共用这一份）
+    var tintHex: String {
         switch self {
-        case .claude: return Color(hex: "#D97757")
-        case .codex: return .cyan
-        case .grok: return Color(hex: "#8E8E93")
-        case .kimi: return Color(hex: "#EDEDED")    // 月之暗面黑白极简，深色 UI 取白
-        case .antigravity: return Color(hex: "#4285F4")   // Google 蓝
+        case .claude: return "#D97757"
+        case .codex: return "#64D2FF"
+        case .grok: return "#8E8E93"
+        case .antigravity: return "#4285F4"   // Google 蓝
         }
     }
+    var tint: Color { Color(hex: tintHex) }
 
     /// 特征目录：存在即视为已安装（大梁老师定的口径：扫描发现什么，设置里才出现什么）
     var homeDir: URL {
@@ -59,16 +56,13 @@ enum AgentKind: String, CaseIterable, Identifiable, Codable {
         case .claude: return home.appendingPathComponent(".claude")
         case .codex: return home.appendingPathComponent(".codex")
         case .grok: return home.appendingPathComponent(".grok")
-        case .kimi: return home.appendingPathComponent(".kimi-code")
         case .antigravity: return home.appendingPathComponent(".gemini/antigravity")
         }
     }
 
-    /// 安装判据：任一路径存在即视为已装。多数家就是特征目录；Kimi 另有桌面客户端（Kimi.app，含 Kimi Work），
-    /// 只装客户端的人额度照样查得到（见 KimiQuotaLoader），不能因为没有 ~/.kimi-code 就判未安装
+    /// 安装判据：任一路径存在即视为已装。多数家就是特征目录
     var installMarkers: [URL] {
         switch self {
-        case .kimi: return [homeDir, KimiQuotaLoader.clientDataDir]
         // Antigravity 桌面版 / IDE / agy CLI 各有一份数据目录，装哪个都算
         case .antigravity: return [homeDir, AntigravityQuotaLoader.cliDataDir,
                                    URL(fileURLWithPath: "/Applications/Antigravity.app")]
@@ -82,16 +76,15 @@ enum AgentKind: String, CaseIterable, Identifiable, Codable {
         case .claude: return homeDir.appendingPathComponent("projects")
         case .codex: return homeDir.appendingPathComponent("sessions")
         case .grok: return homeDir.appendingPathComponent("logs")
-        case .kimi: return homeDir.appendingPathComponent("sessions")
         case .antigravity: return homeDir.appendingPathComponent("conversations")
         }
     }
 
-    /// 是否有额度可查（全支持；Antigravity 走 agy CLI 的 usage 命令，见 AntigravityQuotaLoader；Kimi 客户端或 CLI 任一登录即可，走 managed-usage 同款接口，见 KimiQuotaLoader）
+    /// 是否有额度可查（全支持；Antigravity 走 agy CLI 的 usage 命令，见 AntigravityQuotaLoader）
     var supportsQuota: Bool { true }
 
     /// 是否支持光晕完成提醒——各家都有完成钩子可装：Claude Stop 钩子 / Codex notify /
-    /// Kimi config.toml [[hooks]] Stop 事件 / Grok hooks 目录独立 JSON（Stop 事件）/
+    /// Grok hooks 目录独立 JSON（Stop 事件）/
     /// Antigravity ~/.gemini/config/hooks.json 命名钩子组（Stop 事件）
     var supportsGlow: Bool { true }
 
@@ -147,7 +140,7 @@ enum AgentProbe {
         let fm = FileManager.default
         return AgentKind.allCases.map { kind in
             let present = kind.installMarkers.filter { fm.fileExists(atPath: $0.path) }
-            // 活跃时间取各判据里最新的：只用 Kimi 客户端时 ~/.kimi-code/sessions 停在老时间，不能拿它当「上次用」
+            // 活跃时间取各判据里最新的：只装桌面版时特征目录可能停在老时间，不能拿它当「上次用」
             let homeActive = present.contains(kind.homeDir) ? (mtime(kind.activityPath) ?? mtime(kind.homeDir)) : nil
             let otherActive = present.filter { $0 != kind.homeDir }.compactMap(mtime)
             let lastActive = ([homeActive].compactMap { $0 } + otherActive).max()

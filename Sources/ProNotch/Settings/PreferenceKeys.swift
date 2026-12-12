@@ -14,7 +14,10 @@ import Foundation
 enum PrefKey {
     // MARK: - 刘海窗口
     static let hideNotchInFullscreen = "hideNotchInFullscreen"
-    static let notchScreenMode = "notchScreenMode"
+    static let notchOnBuiltIn = "notchOnBuiltIn"
+    static let notchOnExternal = "notchOnExternal"
+    /// 旧版「全部 / 仅主屏 / 仅副屏」，只在首次读新键时换算一次
+    static let legacyNotchScreenMode = "notchScreenMode"
     static let notchLeftSlot = "notchLeftSlot"
     static let notchRightSlot = "notchRightSlot"
     static let notchExternalLeftSlot = "notchExternalLeftSlot"
@@ -48,24 +51,14 @@ enum PrefKey {
 
     // MARK: - 菜单栏额度
     static let showUsageInMenuBar = "showUsageInMenuBar"
-    static let menuBarAgents = "menuBarAgents"
 
     // MARK: - 光晕提醒
     static let glowEnabled = "glowEnabled"
-    static let glowClaudeColorHex = "glowClaudeColorHex"
-    static let glowCodexColorHex = "glowCodexColorHex"
-    static let glowKimiColorHex = "glowKimiColorHex"
-    static let glowGrokColorHex = "glowGrokColorHex"
-    static let glowAntigravityColorHex = "glowAntigravityColorHex"
     static let glowBreathPeriod = "glowBreathPeriod"
     static let glowIntensity = "glowIntensity"
     static let glowThickness = "glowThickness"
     /// 完成提醒的方式：四周光晕 / 刘海顶部弹窗（AgentAlertStyle 的 rawValue）
     static let agentAlertStyle = "agentAlertStyle"
-    /// 完成提醒勾选哪些家（AgentKind rawValue 数组），独立于 enabledAgents 与总开关
-    static let alertAgents = "alertAgents"
-    /// 见过的「支持完成提醒」的家：升级新接入提醒的家据此默认勾上一次
-    static let alertKnownKinds = "alertKnownKinds"
 
     // MARK: - 截图翻译
     static let translateTargetLang = "translateTargetLang"
@@ -74,10 +67,8 @@ enum PrefKey {
     static let translateProviderID = "translateProviderID"
     static let translateBaseURL = "translateBaseURL"
     static let translateModel = "translateModel"
-    static let translateParallel = "translateParallel"
     static let translateEngine = "translateEngine"
     static let translatePrompt = "translatePrompt"
-    static let translateThinking = "translateThinking"
 
     // MARK: - AI 闪问（ChatStore 拥有，翻译「复用闪问接口」时也要读）
     static let chatBaseURL = "chatBaseURL"
@@ -91,11 +82,6 @@ enum PrefKey {
 /// 在 `register(defaults:)` 和 `init` 的 `?? 字面量` 各写了一遍，
 /// 改配色时漏改一处，两个值就会分叉（取决于用户有没有存过值，表现随机）。
 enum PrefDefault {
-    static let glowClaudeColor = "#FF8A00"
-    static let glowCodexColor = "#0A84FF"
-    static let glowKimiColor = "#2ED3B7"
-    static let glowGrokColor = "#FFFFFF"
-    static let glowAntigravityColor = "#4285F4"   // Google 蓝
     static let translateTargetLang = "中文"
 
     /// 注册默认值。
@@ -114,11 +100,6 @@ enum PrefDefault {
             PrefKey.clipboardLimit: 200,
             PrefKey.glowEnabled: true,
             PrefKey.agentAlertStyle: AgentAlertStyle.glow.rawValue,
-            PrefKey.glowClaudeColorHex: glowClaudeColor,
-            PrefKey.glowCodexColorHex: glowCodexColor,
-            PrefKey.glowKimiColorHex: glowKimiColor,
-            PrefKey.glowGrokColorHex: glowGrokColor,
-            PrefKey.glowAntigravityColorHex: glowAntigravityColor,
             PrefKey.glowBreathPeriod: 3.2,
             PrefKey.glowIntensity: 0.9,
             PrefKey.glowThickness: 90.0,

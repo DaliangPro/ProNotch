@@ -65,14 +65,12 @@ final class AgentImpersonationGuardTests: XCTestCase {
         XCTAssertFalse(try deliver("claude", watching: probe.name, payload: foreignTranscript).delivered)
     }
 
-    /// Kimi / Grok 自家的脚本只被自家配置引用，没有被借道的入口；
-    /// 它们的载荷本来就没有 transcript_path，照搬校验会把正常回调全吞掉
-    func testKimi和Grok自家脚本不做出身校验() throws {
+    /// Grok 自家的脚本只被自家配置引用，没有被借道的入口；
+    /// 它的载荷本来就没有 transcript_path，照搬校验会把正常回调全吞掉
+    func testGrok自家脚本不做出身校验() throws {
         let scripts = try installedScripts()
-        for name in ["kimi", "grok"] {
-            XCTAssertFalse(try XCTUnwrap(scripts[name]).contains("transcript_path"),
-                           "\(name) 的载荷没有这个字段，加了校验等于把它自家的提醒全关掉")
-        }
+        XCTAssertFalse(try XCTUnwrap(scripts["grok"]).contains("transcript_path"),
+                       "grok 的载荷没有这个字段，加了校验等于把它自家的提醒全关掉")
     }
 
     // MARK: - 开工信号
@@ -100,17 +98,15 @@ final class AgentImpersonationGuardTests: XCTestCase {
     private func installedScripts() throws -> [String: String] {
         let paths = GlowHookPaths.rooted(at: tmp.path)
         for dir in [paths.scriptDir, paths.codexDir, paths.grokHooksDir,
-                    (paths.claudeSettings as NSString).deletingLastPathComponent,
-                    (paths.kimiConfig as NSString).deletingLastPathComponent] {
+                    (paths.claudeSettings as NSString).deletingLastPathComponent] {
             try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
         }
-        try "model = \"kimi-k2\"\n".write(toFile: paths.kimiConfig, atomically: true, encoding: .utf8)
-        for kind in [AgentKind.claude, .codex, .kimi, .grok] {
+        for kind in [AgentKind.claude, .codex, .grok] {
             XCTAssertTrue(GlowHookInstaller.setInstalled(kind, true, paths: paths),
                           "\(kind) hook 安装失败")
         }
         var out: [String: String] = [:]
-        for (name, path) in ["claude": paths.claudeScript, "kimi": paths.kimiScript,
+        for (name, path) in ["claude": paths.claudeScript,
                              "grok": paths.grokScript, "busy": paths.busyScript] {
             out[name] = try String(contentsOfFile: path, encoding: .utf8)
         }

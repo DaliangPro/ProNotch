@@ -15,9 +15,8 @@ struct UsageMenuView: View {
     /// 每家标题右侧的图钉只影响收起后菜单栏标题露不露这家（大梁老师定）
     private var services: [Svc] {
         AgentKind.allCases.filter { $0.supportsQuota && settings.enabledAgents.contains($0) }.map {
-            // Kimi 品牌色是近白，浅色面板上会看不见，这里随系统前景色
             Svc(kind: $0, name: $0.shortName, polys: $0.polys,
-                tint: $0 == .kimi ? .primary : $0.tint, quota: store.quota(for: $0))
+                tint: $0.tint, quota: store.quota(for: $0))
         }
     }
 
@@ -50,7 +49,6 @@ struct UsageMenuView: View {
                     Text(plan).font(.system(size: 12.5)).foregroundColor(.secondary).lineLimit(1)
                 }
                 Spacer(minLength: 8)
-                menuBarPin(s.kind)
             }
             .padding(.horizontal, 2)
             card(s)
@@ -95,23 +93,6 @@ struct UsageMenuView: View {
                 Text("暂无数据").font(.system(size: 12)).foregroundColor(.secondary)
             }
         }
-    }
-
-    /// 标题右侧图钉：这家在不在顶部菜单栏露出（与 AppDelegate 标题渲染的 menuBarAgents 同一份）。
-    /// 关掉只影响收起后的菜单栏标题，这个面板里这家照常显示
-    private func menuBarPin(_ kind: AgentKind) -> some View {
-        let on = settings.menuBarAgents.contains(kind)
-        return Button {
-            if on { settings.menuBarAgents.remove(kind) } else { settings.menuBarAgents.insert(kind) }
-        } label: {
-            Image(systemName: on ? "pin.fill" : "pin")
-                .font(.system(size: 11))
-                .foregroundColor(on ? .secondary : Color.secondary.opacity(0.5))
-                .frame(width: 22, height: 22)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .help(on ? "已在顶部菜单栏显示，点击隐藏" : "在顶部菜单栏显示")
     }
 
     // MARK: - 底部：更新时间 + 刷新 / 设置

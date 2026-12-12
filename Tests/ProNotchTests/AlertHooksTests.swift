@@ -1,26 +1,19 @@
 import XCTest
 @testable import ProNotch
 
-/// 完成提醒钩子的安装判定：总开关 ∧ 已监控 ∧ 勾了提醒。
-/// 重点保证「总开关关再开，按家做的勾选不丢」——旧实现重开会把所有已监控家全装回
+/// 完成提醒钩子的安装判定：总开关 ∧ 已点亮（点亮即提醒）
 final class AlertHooksTests: XCTestCase {
     func testMasterOffInstallsNothing() {
-        XCTAssertTrue(SettingsStore.hooksToInstall(glowEnabled: false,
-                                                   enabled: [.claude, .codex],
-                                                   alert: [.claude, .codex]).isEmpty)
+        XCTAssertTrue(SettingsStore.hooksToInstall(glowEnabled: false, enabled: [.claude, .codex]).isEmpty)
     }
 
-    func testOnlyMonitoredAndSelected() {
-        let want = SettingsStore.hooksToInstall(glowEnabled: true,
-                                                enabled: [.claude, .codex, .grok],
-                                                alert: [.claude, .grok, .kimi])
-        XCTAssertEqual(want, [.claude, .grok])
+    func testEveryEnabledAgentGetsHook() {
+        XCTAssertEqual(SettingsStore.hooksToInstall(glowEnabled: true, enabled: [.claude, .grok]),
+                       [.claude, .grok])
     }
 
-    func testReenableKeepsSelection() {
-        let alert: Set<AgentKind> = [.codex]
-        let enabled: Set<AgentKind> = [.claude, .codex, .grok, .kimi]
-        XCTAssertTrue(SettingsStore.hooksToInstall(glowEnabled: false, enabled: enabled, alert: alert).isEmpty)
-        XCTAssertEqual(SettingsStore.hooksToInstall(glowEnabled: true, enabled: enabled, alert: alert), [.codex])
+    func testNotEnabledAgentGetsNoHook() {
+        XCTAssertEqual(SettingsStore.hooksToInstall(glowEnabled: true, enabled: [.codex]), [.codex])
+        XCTAssertTrue(SettingsStore.hooksToInstall(glowEnabled: true, enabled: []).isEmpty)
     }
 }

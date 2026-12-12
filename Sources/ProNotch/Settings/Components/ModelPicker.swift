@@ -31,9 +31,9 @@ struct ModelPicker: View {
                     }
                 }
             } else if chatStore.providers.isEmpty {
-                Button("去添加服务商…") { settings.pendingSection = SettingsSection.models.rawValue }
+                Button("去添加服务商…") { settings.pendingSection = SettingsSection.ai.rawValue }
             } else {
-                Button("还没有模型，去获取…") { settings.pendingSection = SettingsSection.models.rawValue }
+                Button("还没有模型，去获取…") { settings.pendingSection = SettingsSection.ai.rawValue }
             }
         }
     }

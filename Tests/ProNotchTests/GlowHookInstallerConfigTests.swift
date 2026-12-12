@@ -3,7 +3,7 @@ import XCTest
 
 /// Agent hook 配置的改写安全性。
 ///
-/// 这些文件是用户自己的资产（`~/.codex/config.toml`、`~/.kimi-code/config.toml`），
+/// 这些文件是用户自己的资产（`~/.codex/config.toml`、`~/.claude/settings.json`），
 /// 我们只往里加一条 hook。改坏的代价不是"功能不可用"，是用户的 Agent 起不来。
 /// 全部用例都在临时目录里跑，绝不碰真实家目录。
 final class GlowHookInstallerConfigTests: XCTestCase {
@@ -228,71 +228,69 @@ final class GlowHookInstallerConfigTests: XCTestCase {
         XCTAssertFalse(fm.fileExists(atPath: paths.codexScript))
     }
 
-    // MARK: - Kimi 边界块
+    // MARK: - Kimi 下线清理（旧版装进 ~/.kimi-code/config.toml 的钩子）
 
-    func testKimi安装_写入带边界标记的块() throws {
-        try write("model = \"kimi\"\n", to: paths.kimiConfig)
-        XCTAssertTrue(GlowHookInstaller.setInstalled(.kimi, true, paths: paths))
+    /// 旧版写进去的托管块（完成提醒 + 开工信号）
+    private func legacyKimiBlock() -> String {
+        """
+        \(KimiHookBlock.beginMarker)
+        [[hooks]]
+        event = "Stop"
+        command = '"\(paths.kimiScript)"'
+        timeout = 15
 
-        let toml = read(paths.kimiConfig)
-        XCTAssertTrue(toml.contains(KimiHookBlock.beginMarker))
-        XCTAssertTrue(toml.contains(KimiHookBlock.endMarker))
-        XCTAssertTrue(toml.contains(GlowHookInstaller.kimiHookCommandLine(for: paths.kimiScript)))
-        XCTAssertTrue(toml.contains("model = \"kimi\""), "原内容必须原样保留")
-        XCTAssertTrue(fm.fileExists(atPath: paths.kimiScript))
+        [[hooks]]
+        event = "UserPromptSubmit"
+        command = '"\(paths.busyScript)" kimi'
+        timeout = 5
+        \(KimiHookBlock.endMarker)
+        """
     }
 
-    func testKimi卸载_按边界标记整段摘除且不留空行堆() throws {
-        try write("model = \"kimi\"\n", to: paths.kimiConfig)
-        XCTAssertTrue(GlowHookInstaller.setInstalled(.kimi, true, paths: paths))
-        XCTAssertTrue(GlowHookInstaller.setInstalled(.kimi, false, paths: paths))
-
-        let toml = read(paths.kimiConfig)
-        XCTAssertFalse(toml.contains("ProNotch"))
-        XCTAssertFalse(toml.contains("[[hooks]]"))
-        XCTAssertEqual(toml.trimmingCharacters(in: .whitespacesAndNewlines), "model = \"kimi\"")
-        XCTAssertFalse(fm.fileExists(atPath: paths.kimiScript))
-    }
-
-    func testKimi升级_旧格式裸路径被换成带标记的新块() throws {
-        // 早期版本写的是裸路径（会被 shell 从空格切断），且没有边界标记
+    func testKimi下线清理_摘掉托管块与孤儿_别人的配置不碰() throws {
         try write("""
         model = "kimi"
 
-        # ProNotch 完成提醒（自动生成，卸载请在 ProNotch 设置里取消勾选）
-        [[hooks]]
-        event = "Stop"
-        command = "\(paths.kimiScript)"
-        timeout = 15
-        """, to: paths.kimiConfig)
-        try write("#!/bin/bash\n# PRONOTCH_FMT=0\n", to: paths.kimiScript)
-
-        XCTAssertTrue(GlowHookInstaller.setInstalled(.kimi, true, paths: paths))
-        let toml = read(paths.kimiConfig)
-        XCTAssertTrue(toml.contains(KimiHookBlock.beginMarker))
-        XCTAssertTrue(toml.contains(GlowHookInstaller.kimiHookCommandLine(for: paths.kimiScript)))
-        XCTAssertFalse(toml.contains("command = \"\(paths.kimiScript)\""),
-                       "旧的裸路径 command 必须被摘掉，留着会被 shell 从空格切断")
-        XCTAssertEqual(
-            toml.components(separatedBy: GlowHookInstaller.kimiHookCommandLine(for: paths.kimiScript)).count - 1,
-            1, "升级不能把完成提醒挂成两条")
-        // 托管块含两条 hook：Stop（完成提醒）+ UserPromptSubmit（开工信号）
-        XCTAssertEqual(toml.components(separatedBy: "[[hooks]]").count - 1, 2,
-                       "升级后应恰好是我们那两条 hook，多出来就是旧块没摘干净")
-    }
-
-    func testKimi保留用户自己的hooks段() throws {
-        try write("""
         [[hooks]]
         event = "Stop"
         command = "/user/own.sh"
-        """, to: paths.kimiConfig)
-        XCTAssertTrue(GlowHookInstaller.setInstalled(.kimi, true, paths: paths))
-        XCTAssertTrue(GlowHookInstaller.setInstalled(.kimi, false, paths: paths))
 
+        [[hooks]]
+        event = "UserPromptSubmit"
+        command = '"\(paths.busyScript)" kimi'
+        timeout = 5
+
+        \(legacyKimiBlock())
+        """, to: paths.kimiConfig)
+        try write("#!/bin/bash\n", to: paths.kimiScript)
+
+        GlowHookInstaller.removeRetiredHooks(paths: paths)
         let toml = read(paths.kimiConfig)
+        XCTAssertFalse(toml.contains(paths.scriptDir), "ProNotch 的钩子一条都不能剩")
+        XCTAssertFalse(toml.contains(KimiHookBlock.beginMarker))
+        XCTAssertTrue(toml.contains("model = \"kimi\""), "原内容必须原样保留")
         XCTAssertTrue(toml.contains("/user/own.sh"), "用户自己的 hook 一根汗毛都不能少")
-        XCTAssertFalse(toml.contains("kimi-notify.sh"))
+        XCTAssertFalse(read(paths.kimiScript).contains("notify"), "kimi-notify.sh 先换成空脚本")
+    }
+
+    func testKimi下线清理_边界标记残缺时不动文件() throws {
+        let original = """
+        model = "kimi"
+        \(KimiHookBlock.beginMarker)
+        [[hooks]]
+        command = '"\(paths.kimiScript)"'
+        """
+        try write(original, to: paths.kimiConfig)
+
+        XCTAssertFalse(GlowHookInstaller.removeRetiredHooks(paths: paths), "范围判不清应报未清完")
+        XCTAssertEqual(read(paths.kimiConfig), original, "失败时原文件必须字节不变")
+    }
+
+    func testKimi下线清理_没有我们的引用时不动文件() throws {
+        let original = "model = \"kimi\"\n\n[[hooks]]\nevent = \"Stop\"\ncommand = \"/user/own.sh\"\n"
+        try write(original, to: paths.kimiConfig)
+        GlowHookInstaller.removeRetiredHooks(paths: paths)
+        XCTAssertEqual(read(paths.kimiConfig), original)
     }
 
     func testKimi边界标记残缺时拒绝删除() {
@@ -319,22 +317,6 @@ final class GlowHookInstallerConfigTests: XCTestCase {
     func testKimi无引用时报notPresent() {
         XCTAssertEqual(KimiHookBlock.remove(from: "model = \"kimi\"", scriptPath: "/x/kimi-notify.sh"),
                        .notPresent)
-    }
-
-    func testKimi定位不到时不动文件() throws {
-        let original = """
-        model = "kimi"
-        \(KimiHookBlock.beginMarker)
-        [[hooks]]
-        command = '"\(paths.kimiScript)"'
-        """
-        try write(original, to: paths.kimiConfig)
-        try write("#!/bin/bash\n", to: paths.kimiScript)
-
-        XCTAssertFalse(GlowHookInstaller.setInstalled(.kimi, false, paths: paths),
-                       "边界残缺应报失败")
-        XCTAssertEqual(read(paths.kimiConfig), original, "失败时原文件必须字节不变")
-        XCTAssertTrue(fm.fileExists(atPath: paths.kimiScript), "配置没改成，脚本也不该删")
     }
 
     // MARK: - Claude / Grok
@@ -411,22 +393,6 @@ final class GlowHookInstallerConfigTests: XCTestCase {
                        ["\"\(paths.busyScript)\" grok"])
         XCTAssertEqual(jsonHookCommands(paths.grokHookFile, event: "Stop"),
                        ["\"\(paths.grokScript)\""])
-    }
-
-    func testKimi开工信号与完成提醒同在一段托管块() throws {
-        try write("model = \"kimi\"\n", to: paths.kimiConfig)
-        XCTAssertTrue(GlowHookInstaller.setInstalled(.kimi, true, paths: paths))
-
-        let toml = read(paths.kimiConfig)
-        XCTAssertTrue(toml.contains(
-            GlowHookInstaller.kimiHookCommandLine(for: paths.busyScript, argument: "kimi")))
-        XCTAssertTrue(toml.contains("event = \"UserPromptSubmit\""))
-        // 标记必须仍是全文唯一的一对，否则 remove 会判 ambiguous 拒绝卸载
-        XCTAssertEqual(toml.components(separatedBy: KimiHookBlock.beginMarker).count - 1, 1)
-
-        XCTAssertTrue(GlowHookInstaller.setInstalled(.kimi, false, paths: paths))
-        XCTAssertEqual(read(paths.kimiConfig).trimmingCharacters(in: .whitespacesAndNewlines),
-                       "model = \"kimi\"", "两条 hook 必须被整段摘干净")
     }
 
     func testCodex开工信号走hooks_json而完成提醒仍走notify() throws {
@@ -531,35 +497,10 @@ final class GlowHookInstallerConfigTests: XCTestCase {
         XCTAssertEqual(read(paths.claudeSettings), first)
     }
 
-    /// Kimi 的旧版条目在托管块里：迁移重写托管块时一并带走，只剩完成与开工两条
-    func testKimi托管块里的旧版条目随迁移带走() throws {
-        try write("model = \"kimi\"\n", to: paths.kimiConfig)
-        XCTAssertTrue(GlowHookInstaller.setInstalled(.kimi, true, paths: paths))
-        let legacy = read(paths.kimiConfig).replacingOccurrences(of: KimiHookBlock.endMarker, with: """
-
-            [[hooks]]
-            event = "Notification"
-            command = '"\(paths.scriptDir)/agent-wait.sh" kimi'
-            timeout = 5
-            \(KimiHookBlock.endMarker)
-            """)
-        try write(legacy, to: paths.kimiConfig)
-
-        GlowHookInstaller.migrateIfInstalled(.kimi, paths: paths)
-        let toml = read(paths.kimiConfig)
-        XCTAssertFalse(toml.contains("agent-wait.sh"))
-        XCTAssertFalse(toml.contains("event = \"Notification\""))
-        XCTAssertTrue(toml.contains("event = \"Stop\""))
-        XCTAssertTrue(toml.contains("event = \"UserPromptSubmit\""))
-        XCTAssertEqual(toml.components(separatedBy: KimiHookBlock.beginMarker).count - 1, 1)
-    }
-
     /// 新装不再铺旧脚本
     func test接入不再落旧版脚本() throws {
         try write("{}", to: paths.claudeSettings)
-        try write("model = \"kimi\"\n", to: paths.kimiConfig)
         XCTAssertTrue(GlowHookInstaller.setInstalled(.claude, true, paths: paths))
-        XCTAssertTrue(GlowHookInstaller.setInstalled(.kimi, true, paths: paths))
         for path in paths.retiredScripts {
             XCTAssertFalse(fm.fileExists(atPath: path), "\((path as NSString).lastPathComponent) 不该再装")
         }
@@ -594,7 +535,7 @@ final class GlowHookInstallerConfigTests: XCTestCase {
         XCTAssertFalse(paths.retiredScripts.contains { fm.fileExists(atPath: $0) })
     }
 
-    /// 配置里还指着它（比如 Kimi 没接入却残留托管块，迁移够不着）：删了就会报 hook 失败
+    /// 配置里还指着它（比如用户手改过、清理够不着的引用）：删了就会报 hook 失败
     func test启动清理_配置里还有引用就不删空脚本() throws {
         try write("command = '\"\(paths.scriptDir)/agent-wait.sh\" kimi'\n", to: paths.kimiConfig)
         for path in paths.retiredScripts { try write("#!/bin/bash\n", to: path) }
@@ -663,9 +604,9 @@ final class GlowHookInstallerConfigTests: XCTestCase {
     }
 
     func test脚本可执行且不允许他人写() throws {
-        try write("model = \"kimi\"\n", to: paths.kimiConfig)
-        XCTAssertTrue(GlowHookInstaller.setInstalled(.kimi, true, paths: paths))
-        let mode = (try fm.attributesOfItem(atPath: paths.kimiScript))[.posixPermissions] as? Int
+        try fm.createDirectory(atPath: paths.grokHome, withIntermediateDirectories: true)
+        XCTAssertTrue(GlowHookInstaller.setInstalled(.grok, true, paths: paths))
+        let mode = (try fm.attributesOfItem(atPath: paths.grokScript))[.posixPermissions] as? Int
         XCTAssertEqual(mode, 0o755)
     }
 

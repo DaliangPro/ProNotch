@@ -92,7 +92,7 @@ final class AgentHostStore {
 
     /// 完成提醒卡用的对话名：收工那一刻现读磁盘。
     /// Codex 查 session_index.jsonl 的 thread_name；Claude 找 ~/.claude/projects/*/<session>.jsonl 取会话标题或首句。
-    /// Kimi/Grok 返回 nil，由调用方退回 hook 载荷里的项目名
+    /// Grok 返回 nil，由调用方退回 hook 载荷里的项目名
     nonisolated static func conversationTitle(source: AgentKind, session: String) -> String? {
         guard !session.isEmpty else { return nil }
         switch source {

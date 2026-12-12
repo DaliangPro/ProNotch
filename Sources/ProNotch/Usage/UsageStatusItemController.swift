@@ -44,12 +44,6 @@ final class UsageStatusItemController {
                 self.applyVisibility()
             }
         }
-        // per-Agent 菜单栏勾选只影响标题渲染，不动数据层
-        NotificationCenter.default.addObserver(
-            forName: .proNotchMenuBarAgentsChanged,
-            object: nil, queue: .main) { [weak self] _ in
-            Task { @MainActor in self?.updateTitle() }
-        }
     }
 
     /// 用 NSStatusItem.isVisible 显隐额度栏（不销毁重建，避开「关掉再打开消失」的重建坑）：
@@ -143,7 +137,7 @@ final class UsageStatusItemController {
     /// 定时刷新只在额度栏显示时运行——隐藏即停，不再无谓访问 Claude / ChatGPT 接口。
     /// 5 分钟只是兜底：真正的刷新时机是用户主动看的那一刻（额度页 onAppear、点开菜单栏
     /// 额度面板、各处刷新按钮）。原先 60 秒一轮属实过密——额度是分钟级都不会变的数字，
-    /// 却让 Kimi/Grok 每分钟各挨一次 token 交换，既白耗配额又平添被限流的机会
+    /// 却让各家每分钟各挨一次接口请求，既白耗配额又平添被限流的机会
     private func startTimer() {
         guard timer == nil else { return }
         timer = Timer.scheduledTimer(withTimeInterval: 300, repeats: true) { [weak self] _ in
@@ -154,7 +148,7 @@ final class UsageStatusItemController {
     private func stopTimer() { timer?.invalidate(); timer = nil }
 
     /// 额度栏标题：勾选各家品牌 logo + 周额度%；高占用百分比变色；无数据的服务省略。仅额度栏存在时更新。
-    /// 一律取周额度（大梁老师定）：原先取 primary，有 5 小时窗的家（Claude / Kimi / Codex Plus）
+    /// 一律取周额度（大梁老师定）：原先取 primary，有 5 小时窗的家（Claude / Codex Plus）
     /// 露的是 5 小时窗、只有周窗的家露的是周窗，同一排数字口径不一
     private func updateTitle() {
         guard let button = statusItem?.button else { return }
@@ -178,22 +172,17 @@ final class UsageStatusItemController {
             : NSAttributedString(string: items.isEmpty ? "额度" : "额度…", attributes: base)
     }
 
-    /// 各家色块底色。底色须是深色：logo 一律填白（见 brandImage），浅底会白 logo 糊在白底上。
-    /// Kimi 原用「月之暗面白 #EDEDED」正是此坑——白 K 画在白底几乎看不见，改回其本色黑
+    /// 各家色块底色。底色须是深色：logo 一律填白（见 brandImage），浅底会白 logo 糊在白底上
     static let brandTints: [AgentKind: NSColor] = [
         .claude: NSColor(srgbRed: 0.851, green: 0.467, blue: 0.341, alpha: 1),   // Claude 橙
         .codex: .systemCyan,
         .grok: .systemGray,
-        .kimi: NSColor(srgbRed: 0.102, green: 0.102, blue: 0.102, alpha: 1),     // 月之暗面黑 #1A1A1A
         .antigravity: NSColor(srgbRed: 0.259, green: 0.522, blue: 0.957, alpha: 1),   // Google 蓝 #4285F4
     ]
 
-    /// 额度栏该列哪几家：双重过滤——接入勾选（设置 → Agent 每家总开关）∩
-    /// 菜单栏勾选（每家「菜单栏」小开关）。刘海里看全量、菜单栏只挑常用的
+    /// 额度栏该列哪几家：设置 → Agent 里点亮的家全部列出
     static func menuBarKinds(_ settings: SettingsStore) -> [AgentKind] {
-        AgentKind.allCases.filter {
-            $0.supportsQuota && settings.enabledAgents.contains($0) && settings.menuBarAgents.contains($0)
-        }
+        AgentKind.allCases.filter { $0.supportsQuota && settings.enabledAgents.contains($0) }
     }
 
     /// 品牌 logo 渲染成菜单栏用小 NSImage：归一化折线 → 染色 evenodd 填充；Y 轴翻转适配 AppKit 坐标系

@@ -5,8 +5,6 @@ import Foundation
 /// - Codex：完成事件只走 `config.toml` 的 `notify`（单程序）。我们装一个转发脚本——
 ///   先 `open pronotch://` 点亮光晕，再把通知原样透传给原有的 `notify`（保留 computer-use
 ///   等下游不被打断）。原 `notify` 以 base64 存进脚本头部，卸载时据此还原。
-/// - Kimi Code：`~/.kimi-code/config.toml` 的 `[[hooks]]` 数组表（官方 Stop 事件，
-///   stdin JSON 带 session_id，与 Claude 同构）——追加带边界标记的一段，卸载时整段删除。
 /// - Grok CLI：`~/.grok/hooks/` 全局钩子目录，每个应用一个独立 JSON 文件（Claude 同构
 ///   schema，机内 vibe-island.json 为实证）——我们写 `pronotch.json`，卸载时整文件删除。
 ///
@@ -27,7 +25,6 @@ enum GlowHookInstaller {
         switch source {
         case .claude: return isClaudeInstalled(paths)
         case .codex:  return isCodexInstalled(paths)
-        case .kimi:   return isKimiInstalled(paths)
         case .grok:   return isGrokInstalled(paths)
         case .antigravity: return isAntigravityInstalled(paths)
         }
@@ -39,7 +36,6 @@ enum GlowHookInstaller {
         switch source {
         case .claude: return setClaudeInstalled(on, paths)
         case .codex:  return setCodexInstalled(on, paths)
-        case .kimi:   return setKimiInstalled(on, paths)
         case .grok:   return setGrokInstalled(on, paths)
         case .antigravity: return setAntigravityInstalled(on, paths)
         }
@@ -76,8 +72,9 @@ enum GlowHookInstaller {
 
     /// 清掉旧版本装过、现已不用的钩子（启动时排在 `migrateIfInstalled` 之后调，幂等）。
     ///
-    /// - Claude：settings.json 里那两个事件下的 ProNotch 条目，不分接入与否一律摘掉；
-    ///   Kimi 的在托管块里，已接入的由迁移重写托管块时带走。
+    /// - Claude：settings.json 里那两个事件下的 ProNotch 条目，不分接入与否一律摘掉。
+    /// - Kimi Code（2026-12-12 整家下线）：config.toml 里的托管块与块外孤儿一并摘掉，
+    ///   kimi-notify.sh 随其它旧脚本走「空脚本 + 宽限期」流程。
     /// - 脚本不能一摘完配置就删：Claude Code 在会话启动时给钩子拍快照，已经开着的会话
     ///   照旧调用旧脚本，脚本没了就会报 hook 失败。所以先换成什么都不做的空脚本，
     ///   配置里一条引用都不剩、且空脚本放满 `retiredGraceDays` 天后才删。
@@ -99,7 +96,27 @@ enum GlowHookInstaller {
             if !writeJSON(root, to: paths.claudeSettings) { cleaned = false }
         }
 
-        // 配置里还有没有引用（Claude 写失败、或 Kimi 未接入却残留托管块时会有）
+        // Kimi 配置：只在里面出现我们的脚本目录时才动文件；边界判不清（ambiguous）就不碰，
+        // 只摘得掉的孤儿照摘
+        if let toml = try? String(contentsOfFile: paths.kimiConfig, encoding: .utf8),
+           toml.contains(paths.scriptDir) {
+            var base = toml
+            switch KimiHookBlock.remove(from: toml, scriptPath: paths.kimiScript) {
+            case .removed(let rest): base = rest
+            case .notPresent:        break
+            case .ambiguous:         cleaned = false
+            }
+            base = KimiHookBlock.removeOrphans(from: base, scriptDir: paths.scriptDir)
+            if base != toml {
+                AtomicConfigWriter.backup(paths.kimiConfig)
+                let result = AtomicConfigWriter.write(base, to: paths.kimiConfig) { text in
+                    !text.contains(KimiHookBlock.beginMarker)
+                }
+                if !result.isSuccess { cleaned = false }
+            }
+        }
+
+        // 配置里还有没有引用（Claude / Kimi 写失败时会有）
         let configs = [paths.claudeSettings, paths.kimiConfig]
             .compactMap { try? String(contentsOfFile: $0, encoding: .utf8) }
         let names = paths.retiredScripts.map { ($0 as NSString).lastPathComponent }
@@ -264,7 +281,7 @@ enum GlowHookInstaller {
     /// `background_tasks`：它只收 status ∈ {running, pending} 且未被前台化的任务，
     /// 非空就说明后台还有活在跑，这次 Stop 不该响。
     ///
-    /// 字段缺失一律放行：老版本 Claude Code 不带它，Kimi / Grok 更没有。
+    /// 字段缺失一律放行：老版本 Claude Code 不带它，Grok 更没有。
     /// 认不出来就维持原有行为——不能因为读不到就把提醒全吞了。
     private static let backgroundTasksGuard = """
     case "$compact" in
@@ -280,7 +297,7 @@ enum GlowHookInstaller {
     /// 之类的事件上，有这条就不会误报。
     ///
     /// 只给 Claude 用：`"hook_event_name":"Stop"` 这个取值是在 Claude Code 二进制里
-    /// 实证过的；Kimi / Grok 的事件名拼写没核实，照搬同一套过滤有把它们正常回调
+    /// 实证过的；Grok 的事件名拼写没核实，照搬同一套过滤有把它们正常回调
     /// 全吞掉的风险。
     private static let claudeEventGuard = """
     case "$compact" in
@@ -373,7 +390,7 @@ enum GlowHookInstaller {
         \(antigravityBusyGuard)
         fi
         host=$(detect_host)
-        # session_id 是 Claude / Kimi / Grok 的叫法，thread-id 是 Codex 的；抓不到就不带，
+        # session_id 是 Claude / Grok 的叫法，thread-id 是 Codex 的；抓不到就不带，
         # 应用侧会退化成「把这一家整个标记为工作中」
         sid=$(printf '%s' "$payload" | sed -n 's/.*"session_id"[[:space:]]*:[[:space:]]*"\\([^"]*\\)".*/\\1/p' | head -1)
         [ -n "$sid" ] || sid=$(printf '%s' "$payload" | sed -n 's/.*"thread-id"[[:space:]]*:[[:space:]]*"\\([^"]*\\)".*/\\1/p' | head -1)
@@ -415,7 +432,7 @@ enum GlowHookInstaller {
         try? FileManager.default.removeItem(atPath: paths.busyScript)
     }
 
-    /// stdin JSON 型转发脚本（Claude / Kimi / Grok 三家同构）
+    /// stdin JSON 型转发脚本（Claude / Grok / Antigravity 同构）
     private static func stdinNotifyScript(source: String, token: String) -> String {
         var guards = [compactSnippet, backgroundTasksGuard]
         if source == "claude" { guards.append(claudeEventGuard); guards.append(claudeOriginGuard) }
@@ -574,112 +591,6 @@ enum GlowHookInstaller {
         try? fm.removeItem(atPath: paths.claudeScript)   // 配置改成功后才删脚本
         cleanupBusyScriptIfUnused(paths)
         return true
-    }
-
-    // MARK: - Kimi Code（~/.kimi-code/config.toml 的 [[hooks]] Stop 事件）
-
-    private static func kimiScriptMarker(_ paths: GlowHookPaths) -> String {
-        (paths.kimiScript as NSString).lastPathComponent
-    }
-
-    /// 写进 config.toml 的整行 command（纯函数，可单测）。路径必须再套一层 shell 引号：
-    /// Kimi 用 `spawn(command, [], { shell: true })` 执行，整串交给 shell 解析，而脚本躺在
-    /// 「Application Support」里——裸路径会被空格切断成两截（sh: /Users/…/Library/Application:
-    /// No such file），hook 静默失败、完成提醒就此失灵，且日志里什么都不留。
-    /// 外层用 TOML 单引号（literal 串，不做转义），内层双引号原样落到 shell 手里。
-    /// Claude / Codex / Grok 三家的 command 早已带引号，只有这里漏了
-    /// `argument` 供开工脚本传来源（四家共用一个脚本，靠 $1 区分）
-    nonisolated static func kimiHookCommandLine(for script: String,
-                                                argument: String? = nil) -> String {
-        let arg = argument.map { " \($0)" } ?? ""
-        return "command = '\"\(script)\"\(arg)'"
-    }
-
-    private static func isKimiInstalled(_ paths: GlowHookPaths) -> Bool {
-        guard let toml = try? String(contentsOfFile: paths.kimiConfig, encoding: .utf8) else { return false }
-        return toml.contains(kimiScriptMarker(paths))
-            && FileManager.default.fileExists(atPath: paths.kimiScript)
-    }
-
-    @discardableResult
-    private static func setKimiInstalled(_ on: Bool, _ paths: GlowHookPaths) -> Bool {
-        let fm = FileManager.default
-        // 没装 Kimi Code（config.toml 不存在）就无法接入
-        guard fm.fileExists(atPath: paths.kimiConfig),
-              let toml = try? String(contentsOfFile: paths.kimiConfig, encoding: .utf8) else { return false }
-        let commandLine = kimiHookCommandLine(for: paths.kimiScript)
-        let busyLine = kimiHookCommandLine(for: paths.busyScript, argument: "kimi")
-        let installed = toml.contains(kimiScriptMarker(paths))
-
-        if on {
-            guard let token = GlowHookToken.ensure(paths) else { return false }
-            // 幂等：已接入、两个脚本都最新、且配置已是当前格式（带边界标记、两条 hook 都在、
-            // 托管块里没有旧版多挂的那条）→ 不动文件。
-            // 必须连配置行一起验——只验脚本的话，早期写成裸路径的用户永远修不好
-            if installed, fm.fileExists(atPath: paths.kimiScript),
-               scriptIsCurrent(paths.kimiScript, token: token),
-               scriptIsCurrent(paths.busyScript, token: token),
-               toml.contains(commandLine), toml.contains(busyLine),
-               !paths.retiredScripts.contains(where: { toml.contains(($0 as NSString).lastPathComponent) }),
-               toml.contains(KimiHookBlock.beginMarker),
-               // 还得没有托管块外的孤儿。少了这一条，「已是当前格式」会直接返回、
-               // 根本不碰文件，下面的孤儿清理永远跑不到（改完第一版就栽在这儿）
-               KimiHookBlock.removeOrphans(from: toml, scriptDir: paths.scriptDir) == toml {
-                return true
-            }
-
-            // 已有引用但不是当前格式 → 先精确摘掉旧的，摘不干净就整笔放弃
-            var base = toml
-            if installed {
-                switch KimiHookBlock.remove(from: toml, scriptPath: paths.kimiScript) {
-                case .removed(let cleaned): base = cleaned
-                case .notPresent:          break
-                case .ambiguous:           return false
-                }
-            }
-            // 再扫一遍托管块外的孤儿：早期版本没有边界标记，写进去的 hook 摘不掉，
-            // 每装一次就多一份（实测已堆到 4 份）。这一步让重装能自愈
-            base = KimiHookBlock.removeOrphans(from: base, scriptDir: paths.scriptDir)
-            guard let staged = AtomicConfigWriter.stageScript(
-                    stdinNotifyScript(source: "kimi", token: token),
-                    finalPath: paths.kimiScript) else { return false }
-            guard ensureBusyScript(token: token, paths) else {
-                AtomicConfigWriter.discardScript(staged)
-                return false
-            }
-            AtomicConfigWriter.backup(paths.kimiConfig)
-            let block = KimiHookBlock.render(commandLine: commandLine, busyCommandLine: busyLine)
-            let newToml = base.hasSuffix("\n") ? base + "\n" + block + "\n" : base + "\n\n" + block + "\n"
-            let result = AtomicConfigWriter.write(newToml, to: paths.kimiConfig) { text in
-                // 结构校验：写出去的必须能再被自己摘回来，否则说明拼错了
-                text.contains(KimiHookBlock.beginMarker) && text.contains(KimiHookBlock.endMarker)
-                    && text.contains(commandLine) && text.contains(busyLine)
-            }
-            guard result.isSuccess else {
-                AtomicConfigWriter.discardScript(staged)
-                return false
-            }
-            return AtomicConfigWriter.commitScript(from: staged, to: paths.kimiScript)
-        }
-
-        // 卸载
-        switch KimiHookBlock.remove(from: toml, scriptPath: paths.kimiScript) {
-        case .notPresent:
-            try? fm.removeItem(atPath: paths.kimiScript)   // 残留脚本顺手清掉
-            cleanupBusyScriptIfUnused(paths)
-            return true
-        case .ambiguous:
-            return false                                   // 定位不了就不动，宁可让用户手删
-        case .removed(let cleaned):
-            AtomicConfigWriter.backup(paths.kimiConfig)
-            let result = AtomicConfigWriter.write(cleaned, to: paths.kimiConfig) { text in
-                !text.contains(kimiScriptMarker(paths))
-            }
-            guard result.isSuccess else { return false }
-            try? fm.removeItem(atPath: paths.kimiScript)
-            cleanupBusyScriptIfUnused(paths)
-            return true
-        }
     }
 
     // MARK: - Grok CLI（~/.grok/hooks/pronotch.json 独立钩子文件，Stop 事件 Claude 同构）

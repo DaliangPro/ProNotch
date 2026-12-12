@@ -1,15 +1,12 @@
 import SwiftUI
 
-/// 通用：开机自启、软件、权限。
-/// 三项权限集中在这里看全，功能页只在未授权时弹一行警告（2026-09-21 产品审阅第 6 条）
+/// 通用：开机自启、三个快捷键、软件。快捷键集中一处，冲突一眼看得出；
+/// 权限不单列，超级截图缺屏幕录制权限时跟在它那行下面弹警告
 struct GeneralPage: View {
     @EnvironmentObject var settings: SettingsStore
     @EnvironmentObject var updates: UpdateChecker
 
-    /// 权限状态快照：进页面和 App 回到前台时刷新（用户去系统设置授完权切回来立刻反映）
-    @State private var granted: [PermissionKind: Bool] = [:]
-
-    private let permissions: [PermissionKind] = [.accessibility, .location, .screenRecording]
+    @State private var screenGranted = true
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -18,6 +15,32 @@ struct GeneralPage: View {
             }
             if let hint = settings.loginItemHint {
                 SettingsNote(text: hint)
+            }
+
+            SectionLabel(text: "快捷键")
+            SettingsCard {
+                SettingsRow(title: "AI 闪问") {
+                    ShortcutRecorderField(shortcut: $settings.chatShortcut,
+                                          others: [("超级截图", settings.screenshotShortcut),
+                                                   ("剪贴板", settings.clipboardShortcut)])
+                }
+                CardDivider()
+                SettingsRow(title: "超级截图") {
+                    ShortcutRecorderField(shortcut: $settings.screenshotShortcut,
+                                          others: [("剪贴板", settings.clipboardShortcut),
+                                                   ("AI 闪问", settings.chatShortcut)])
+                }
+                if !screenGranted {
+                    WarningRow(text: "屏幕录制未授权，无法截图", action: "去授权") {
+                        PermissionStatus.openSystemSettings(.screenRecording)
+                    }
+                }
+                CardDivider()
+                SettingsRow(title: "剪贴板") {
+                    ShortcutRecorderField(shortcut: $settings.clipboardShortcut,
+                                          others: [("超级截图", settings.screenshotShortcut),
+                                                   ("AI 闪问", settings.chatShortcut)])
+                }
             }
 
             // 软件一行：名字 + 版本，右侧检查更新与项目主页（2026-12-12 三行合一）
@@ -40,27 +63,10 @@ struct GeneralPage: View {
                 }
                 .padding(.horizontal, 14).padding(.vertical, 11)
             }
-
-            SectionLabel(text: "权限")
-            SettingsCard {
-                ForEach(Array(permissions.enumerated()), id: \.offset) { i, kind in
-                    if i > 0 { CardDivider() }
-                    SettingsRow(title: kind.title, icon: kind.featureIcon) {
-                        if granted[kind] ?? false {
-                            Text("已授权").font(.system(size: 12)).foregroundColor(SettingsTheme.textMuted)
-                        } else {
-                            HStack(spacing: 12) {
-                                Text("未授权").font(.system(size: 12)).foregroundColor(SettingsTheme.danger)
-                                TextButton(title: "去授权") { PermissionStatus.openSystemSettings(kind) }
-                            }
-                        }
-                    }
-                }
-            }
         }
-        .onAppear(perform: refresh)
+        .onAppear { screenGranted = PermissionStatus.granted(.screenRecording) }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            refresh()
+            screenGranted = PermissionStatus.granted(.screenRecording)
         }
     }
 
@@ -73,9 +79,5 @@ struct GeneralPage: View {
         } else if updates.lastError != nil {
             Text("检查失败").font(.system(size: 12)).foregroundColor(SettingsTheme.danger)
         }
-    }
-
-    private func refresh() {
-        for kind in permissions { granted[kind] = PermissionStatus.granted(kind) }
     }
 }

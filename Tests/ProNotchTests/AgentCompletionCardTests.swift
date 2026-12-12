@@ -46,7 +46,7 @@ final class AgentCompletionCardTests: XCTestCase {
 
     func test宿主和桌面版都没有时切到任意App即收() {
         let store = AgentCompletionStore()
-        store.present(notice("s1", source: .kimi, host: nil))
+        store.present(notice("s1", source: .grok, host: nil))
         store.dismiss(activated: "com.apple.Safari")
         XCTAssertNil(store.notice, "无从知道该等谁，不能留一张永远收不掉的卡")
     }
@@ -155,7 +155,7 @@ final class CompletionHookProjectTests: XCTestCase {
     override func setUpWithError() throws {
         root = NSTemporaryDirectory() + "pronotch-done-project-" + UUID().uuidString
         paths = GlowHookPaths.rooted(at: root)
-        for dir in [paths.scriptDir, paths.codexDir, (paths.kimiConfig as NSString).deletingLastPathComponent] {
+        for dir in [paths.scriptDir, paths.codexDir, paths.grokHome] {
             try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
         }
     }
@@ -200,10 +200,9 @@ final class CompletionHookProjectTests: XCTestCase {
         XCTAssertEqual(project(c), "我的 项目")
     }
 
-    func testKimi完成信号带项目名() throws {
-        try "".write(toFile: paths.kimiConfig, atomically: true, encoding: .utf8)
-        XCTAssertTrue(GlowHookInstaller.setInstalled(.kimi, true, paths: paths))
-        let script = try String(contentsOfFile: paths.kimiScript, encoding: .utf8)
+    func testGrok完成信号带项目名() throws {
+        XCTAssertTrue(GlowHookInstaller.setInstalled(.grok, true, paths: paths))
+        let script = try String(contentsOfFile: paths.grokScript, encoding: .utf8)
         let c = try runDelivering(script, args: [],
                                   stdin: #"{"session_id":"s1","cwd":"/Users/x/Coding/ProNotch"}"#)
         XCTAssertEqual(c?.queryItems?.first { $0.name == "session" }?.value, "s1")
@@ -211,9 +210,8 @@ final class CompletionHookProjectTests: XCTestCase {
     }
 
     func test载荷没有cwd时照常投递只是不带项目名() throws {
-        try "".write(toFile: paths.kimiConfig, atomically: true, encoding: .utf8)
-        XCTAssertTrue(GlowHookInstaller.setInstalled(.kimi, true, paths: paths))
-        let script = try String(contentsOfFile: paths.kimiScript, encoding: .utf8)
+        XCTAssertTrue(GlowHookInstaller.setInstalled(.grok, true, paths: paths))
+        let script = try String(contentsOfFile: paths.grokScript, encoding: .utf8)
         let c = try runDelivering(script, args: [], stdin: #"{"session_id":"s1"}"#)
         XCTAssertEqual(c?.host, "done", "抠不到项目名不能连提醒一起丢")
         XCTAssertNil(c?.queryItems?.first { $0.name == "project" })
