@@ -29,6 +29,7 @@ enum GlowHookInstaller {
         case .codex:  return isCodexInstalled(paths)
         case .kimi:   return isKimiInstalled(paths)
         case .grok:   return isGrokInstalled(paths)
+        case .antigravity: return isAntigravityInstalled(paths)
         }
     }
 
@@ -40,6 +41,7 @@ enum GlowHookInstaller {
         case .codex:  return setCodexInstalled(on, paths)
         case .kimi:   return setKimiInstalled(on, paths)
         case .grok:   return setGrokInstalled(on, paths)
+        case .antigravity: return setAntigravityInstalled(on, paths)
         }
     }
 
@@ -148,7 +150,7 @@ enum GlowHookInstaller {
     }
 
     /// hook 脚本格式版本：升级时 +1，启动迁移据此把旧脚本刷新到新格式
-    /// v4：URL 追加 session（Claude 读 stdin 的 session_id / Codex 读 payload 的 thread-id），供 Agent 页瞬时点亮
+    /// v4：URL 追加 session（Claude 读 stdin 的 session_id / Codex 读 payload 的 thread-id），供完成提醒按会话记账
     /// v5：URL 追加 token，应用侧恒定时间校验；无令牌的回调一律丢弃
     /// v6：投递前先确认 ProNotch 在运行，不再把退出的 App 拉起来
     /// v7：后台子任务还在跑就不提醒（background_tasks 非空即闭嘴）
@@ -160,7 +162,8 @@ enum GlowHookInstaller {
     /// v13：Codex 判据从「黑名单挡子代理」改成「白名单只放主对话」——
     ///      桌面端 0.148 换了内部任务的提示词，靠文案匹配的那道闸随版本更新失效
     /// v14：完成信号带上项目名（cwd 末段）——完成提醒改成刘海顶部弹窗时，卡上要写是哪个项目完成了
-    private static let scriptFormat = 14
+    /// v15：接入 Antigravity——busy 脚本认它的驼峰载荷（conversationId / PreInvocation 首轮）
+    private static let scriptFormat = 15
 
     /// 投递回调前先确认 ProNotch 还在运行。
     ///
@@ -310,11 +313,45 @@ enum GlowHookInstaller {
     esac
     """
 
+    /// Antigravity 的子 Agent：载荷里 conversationId 与 rootConversationId 不同（主对话两者相等，
+    /// 2026-12-12 agy 实测）。子 Agent 收工或开工都不算数，丢弃
+    private static let antigravitySubagentGuard = """
+    conv=$(printf '%s' "$payload" | sed -n 's/.*"conversationId"[[:space:]]*:[[:space:]]*"\\([^"]*\\)".*/\\1/p' | head -1)
+    root=$(printf '%s' "$payload" | sed -n 's/.*"rootConversationId"[[:space:]]*:[[:space:]]*"\\([^"]*\\)".*/\\1/p' | head -1)
+    [ -n "$conv" ] && [ -n "$root" ] && [ "$conv" != "$root" ] && exit 0
+    """
+
+    /// Antigravity 的 Stop 闸（载荷是驼峰键，2026-12-12 agy 实测）：
+    /// - 事件名必须是 Stop；
+    /// - `fullyIdle:false` = 还有后台活在跑（同 Claude 的 background_tasks 非空），不提醒；
+    /// - `continuationActive:true` = 它要自己接着干，这次停只是中场，不提醒；
+    /// - 子 Agent 的停不提醒。字段缺失一律放行
+    private static let antigravityStopGuard = """
+    case "$compact" in
+      *'"hookEventName":"Stop"'*) ;;
+      *'"hookEventName":'*) exit 0 ;;
+    esac
+    case "$compact" in *'"fullyIdle":false'*|*'"continuationActive":true'*) exit 0 ;; esac
+    \(antigravitySubagentGuard)
+    """
+
+    /// Antigravity 的开工信号挂在两个事件上：UserPromptSubmit（交互模式）与 PreInvocation
+    /// （打印模式不发 UserPromptSubmit，只有这个）。PreInvocation 每调一次模型就来一次，
+    /// 只认每轮第一次（invocationNum 为 0），否则一轮工具调用能连发几十个开工信号
+    private static let antigravityBusyGuard = """
+    compact=$(printf '%s' "$payload" | tr -d '[:space:]')
+    case "$compact" in
+      *'"hookEventName":"PreInvocation"'*)
+        case "$compact" in *'"invocationNum":0,'*|*'"invocationNum":0}'*) ;; *) exit 0 ;; esac ;;
+    esac
+    \(antigravitySubagentGuard)
+    """
+
     /// 「开始工作」信号脚本：四家共用，来源经 `$1` 传入。
     ///
     /// 挂在各家的 `UserPromptSubmit` 上——用户提交提问即开工，回合结束的 done 回调即收工，
     /// 一个回合恰好两个事件，零轮询。这是刘海收起态唯一拿得到「正在工作」的路子：
-    /// AgentSessionsStore 收起时根本不扫描，而光晕链路只有「刚完成」没有「开始」。
+    /// 光晕链路只有「刚完成」没有「开始」。
     private static func busyNotifyScript(token: String) -> String {
         """
         #!/bin/bash
@@ -322,6 +359,8 @@ enum GlowHookInstaller {
         \(hostDetectSnippet)
         src="$1"
         [ -n "$src" ] || exit 0
+        # Antigravity 把钩子标准输出当 JSON 回执读，先交一个空对象（与它的协议约定一致）
+        [ "$src" = "antigravity" ] && printf '{}\\n'
         # stdin 是终端就别 cat：各家在 UserPromptSubmit 上是否喂管道没有逐一实证过，
         # 真赶上没喂的，cat 会一直等到 hook 超时——每次提问卡上几秒，比不显示状态糟得多
         if [ -t 0 ]; then payload=""; else payload=$(cat); fi
@@ -330,11 +369,15 @@ enum GlowHookInstaller {
         if [ "$src" = "claude" ]; then
         \(claudeOriginGuard)
         fi
+        if [ "$src" = "antigravity" ]; then
+        \(antigravityBusyGuard)
+        fi
         host=$(detect_host)
         # session_id 是 Claude / Kimi / Grok 的叫法，thread-id 是 Codex 的；抓不到就不带，
         # 应用侧会退化成「把这一家整个标记为工作中」
         sid=$(printf '%s' "$payload" | sed -n 's/.*"session_id"[[:space:]]*:[[:space:]]*"\\([^"]*\\)".*/\\1/p' | head -1)
         [ -n "$sid" ] || sid=$(printf '%s' "$payload" | sed -n 's/.*"thread-id"[[:space:]]*:[[:space:]]*"\\([^"]*\\)".*/\\1/p' | head -1)
+        [ -n "$sid" ] || sid=$(printf '%s' "$payload" | sed -n 's/.*"conversationId"[[:space:]]*:[[:space:]]*"\\([^"]*\\)".*/\\1/p' | head -1)
         url="pronotch://busy?source=$src&token=\(token)"
         [ -n "$host" ] && url="$url&host=$host"
         [ -n "$sid" ] && url="$url&session=$sid"
@@ -376,14 +419,20 @@ enum GlowHookInstaller {
     private static func stdinNotifyScript(source: String, token: String) -> String {
         var guards = [compactSnippet, backgroundTasksGuard]
         if source == "claude" { guards.append(claudeEventGuard); guards.append(claudeOriginGuard) }
+        if source == "antigravity" { guards.append(antigravityStopGuard) }
+        // Antigravity 的会话键叫 conversationId（驼峰），其余三家是 session_id；
+        // 它还要求 Stop 钩子在标准输出交一份 JSON 回执，空 decision 即「照常结束」
+        let sidKey = source == "antigravity" ? "conversationId" : "session_id"
+        let receipt = source == "antigravity" ? #"printf '{"decision":""}\n'"# : ""
         return """
         #!/bin/bash
         # ProNotch · \(source) 完成提醒（自动生成，勿手改）· PRONOTCH_FMT=\(scriptFormat)
+        \(receipt)
         \(hostDetectSnippet)
         payload=$(cat)
         \(guards.joined(separator: "\n"))
         host=$(detect_host)
-        sid=$(printf '%s' "$payload" | sed -n 's/.*"session_id"[[:space:]]*:[[:space:]]*"\\([^"]*\\)".*/\\1/p' | head -1)
+        sid=$(printf '%s' "$payload" | sed -n 's/.*"\(sidKey)"[[:space:]]*:[[:space:]]*"\\([^"]*\\)".*/\\1/p' | head -1)
         \(projectSnippet)
         url="pronotch://done?source=\(source)&token=\(token)"
         [ -n "$host" ] && url="$url&host=$host"
@@ -676,6 +725,76 @@ enum GlowHookInstaller {
         try? fm.removeItem(atPath: paths.grokScript)
         cleanupBusyScriptIfUnused(paths)
         return true
+    }
+
+    // MARK: - Antigravity（~/.gemini/config/hooks.json 里的命名钩子组「pronotch」）
+
+    /// hooks.json 顶层是「钩子组名 → 事件 → 命令列表」，各家工具各占一个组名
+    /// （本机已有 Orca 的 orca-status）。我们只动自己的 pronotch 组，别家的原样保留
+    private static let antigravityGroup = "pronotch"
+
+    private static func readAntigravityHooks(_ paths: GlowHookPaths) -> [String: Any]?? {
+        guard let data = FileManager.default.contents(atPath: paths.antigravityHooks) else { return .some(nil) }
+        // 文件在但读不懂：返回 nil（外层），调用方必须放弃写入，不能拿空字典覆盖别人的配置
+        guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+        return .some(root)
+    }
+
+    private static func isAntigravityInstalled(_ paths: GlowHookPaths) -> Bool {
+        guard case .some(.some(let root)) = readAntigravityHooks(paths) else { return false }
+        return root[antigravityGroup] != nil && FileManager.default.fileExists(atPath: paths.antigravityScript)
+    }
+
+    @discardableResult
+    private static func setAntigravityInstalled(_ on: Bool, _ paths: GlowHookPaths) -> Bool {
+        let fm = FileManager.default
+        guard case .some(let existing) = readAntigravityHooks(paths) else { return false }
+        if on {
+            // 没装过 Antigravity（~/.gemini 不存在）就无法接入
+            let geminiHome = (paths.geminiConfigDir as NSString).deletingLastPathComponent
+            guard fm.fileExists(atPath: geminiHome) else { return false }
+            guard let token = GlowHookToken.ensure(paths) else { return false }
+            if isAntigravityInstalled(paths), scriptIsCurrent(paths.antigravityScript, token: token),
+               scriptIsCurrent(paths.busyScript, token: token) { return true }
+            guard let staged = AtomicConfigWriter.stageScript(
+                    stdinNotifyScript(source: "antigravity", token: token),
+                    finalPath: paths.antigravityScript) else { return false }
+            guard ensureBusyScript(token: token, paths) else {
+                AtomicConfigWriter.discardScript(staged)
+                return false
+            }
+            try? fm.createDirectory(atPath: paths.geminiConfigDir, withIntermediateDirectories: true)
+            // 路径含空格（Application Support），command 经 shell 解释，须引号包裹
+            func cmd(_ c: String) -> [[String: Any]] { [["type": "command", "command": c, "timeout": 10]] }
+            var root = existing ?? [:]
+            root[antigravityGroup] = [
+                "Stop": cmd("\"\(paths.antigravityScript)\""),
+                "UserPromptSubmit": cmd(busyCommand(paths, source: "antigravity")),
+                "PreInvocation": cmd(busyCommand(paths, source: "antigravity")),
+            ]
+            guard writeAntigravityHooks(root, paths) else {
+                AtomicConfigWriter.discardScript(staged)
+                return false
+            }
+            return AtomicConfigWriter.commitScript(from: staged, to: paths.antigravityScript)
+        }
+        // 卸载：先摘配置里的组，成功了才删脚本
+        if var root = existing, root[antigravityGroup] != nil {
+            root.removeValue(forKey: antigravityGroup)
+            guard writeAntigravityHooks(root, paths) else { return false }
+        }
+        try? fm.removeItem(atPath: paths.antigravityScript)
+        cleanupBusyScriptIfUnused(paths)
+        return true
+    }
+
+    /// 同 writeJSON，但不转义斜杠：这份文件是几家工具共用的，别家的命令行里全是路径，
+    /// 转成 `\/` 虽然语义不变，也会让人打开文件时看着像被改坏了
+    private static func writeAntigravityHooks(_ root: [String: Any], _ paths: GlowHookPaths) -> Bool {
+        guard let out = try? JSONSerialization.data(
+                withJSONObject: root, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]),
+              (try? JSONSerialization.jsonObject(with: out)) != nil else { return false }
+        return AtomicConfigWriter.writeData(out, to: paths.antigravityHooks).isSuccess
     }
 
     // MARK: - Codex（config.toml 的 notify 转发器）

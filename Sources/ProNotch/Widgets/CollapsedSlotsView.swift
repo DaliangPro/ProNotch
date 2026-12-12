@@ -31,10 +31,10 @@ enum NotchSlot: String, CaseIterable {
     /// 外侧自然让开圆角直壁与可见留白，指示灯稳稳落在黑条里。左右两侧同取此值，pill 恒对称。
     static let fixedSideWidth: CGFloat = 56
 
-    /// 时钟内容宽。13pt 半粗等宽数字下「08:02」实测 38.9pt（NSFont 量的），取 40 留余量
+    /// 时钟内容宽。13pt 等宽数字「08:02」半粗时实测 38.9pt（NSFont 量的），medium 更窄，取 40 留余量
     static let clockWidth: CGFloat = 40
-    /// 时钟字体（收起态与设置页预览共用）。2026-12-11 随 C 方案由 medium 改半粗，与内存、温度数字同一字重
-    static let clockFont = Font.system(size: 13, weight: .semibold, design: .rounded).monospacedDigit()
+    /// 时钟字体（收起态与设置页预览共用）：与内存、温度数字同一字重，按全站规范只用 medium
+    static let clockFont = Font.system(size: 13, weight: .medium).monospacedDigit()
 
     /// 该槽位内容**自身**所需宽度（内容 + 摄像头侧内边距 + 让开圆角直壁 `cornerInset` + 可见留白 `dotEdgeGap`）。
     /// 不参与布局——布局一律用 `fixedSideWidth`；仅供自检：必须 ≤ `fixedSideWidth`，
@@ -198,21 +198,21 @@ struct CollapsedSlotsView: View {
                     .symbolRenderingMode(.multicolor)
                     .font(.system(size: 11))
                 Text(weather.now.map { "\(Int($0.temperature.rounded()))°" } ?? "--")
-                    .font(.system(size: 12.5, weight: .semibold, design: .rounded))
+                    .font(.system(size: 12.5, weight: .medium).monospacedDigit())
                     .foregroundColor(Color(hex: "#FF9F0A"))
             } else if let w = weather.now {
                 Image(systemName: w.symbol)
                     .symbolRenderingMode(.multicolor)
                     .font(.system(size: 11))
                 Text("\(Int(w.temperature.rounded()))°")
-                    .font(.system(size: 12.5, weight: .semibold, design: .rounded))
+                    .font(.system(size: 12.5, weight: .medium).monospacedDigit())
                     .foregroundColor(.white.opacity(0.9))
             } else {
                 Image(systemName: "cloud")
                     .font(.system(size: 11))
                     .foregroundColor(.white.opacity(0.35))
                 Text("--")
-                    .font(.system(size: 12.5, weight: .semibold, design: .rounded))
+                    .font(.system(size: 12.5, weight: .medium).monospacedDigit())
                     .foregroundColor(.white.opacity(0.35))
             }
         }
@@ -281,7 +281,7 @@ struct MemoryBarSlot: View {
             }
             .frame(width: Self.barWidth, height: 5)
             Text(snapshot.map { "\(Int($0.usedPercent.rounded()))" } ?? "--")
-                .font(.system(size: 12, weight: .semibold, design: .rounded).monospacedDigit())
+                .font(.system(size: 12, weight: .medium).monospacedDigit())
                 .foregroundColor(.white.opacity(snapshot == nil ? 0.35 : 0.92))
                 .lineLimit(1)
                 .minimumScaleFactor(0.65)

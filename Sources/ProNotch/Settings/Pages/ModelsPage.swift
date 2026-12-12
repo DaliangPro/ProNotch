@@ -15,8 +15,6 @@ struct ModelsPage: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            PageTitle(title: "AI 模型配置")
-
             SettingsSectionHeader(text: "服务商") {
                 TextButton(title: "新增") { editing = EditTarget(id: chatStore.createProvider(), isNew: true) }
             }
@@ -31,17 +29,15 @@ struct ModelsPage: View {
                         }
                     }
                 }
-                SettingsNote(text: "用哪个模型在各功能页上选")
             }
         }
         .sheet(item: $editing) { AccountSheet(providerID: $0.id, isNew: $0.isNew) }
     }
 
-    /// 「api.deepseek.com · 3 个模型」：一眼看出这家填没填地址、拉没拉模型
+    /// 「3 个模型」：一眼看出这家填没填地址、拉没拉模型（靠名字区分各家，不再列域名）
     private func summary(of p: APIProvider) -> String {
-        let host = URL(string: p.baseURL)?.host ?? p.baseURL
         let count = ChatStore.models(of: p).count
-        let models = count == 0 ? "还没有模型" : "\(count) 个模型"
-        return host.isEmpty ? "未填地址" : "\(host) · \(models)"
+        if p.baseURL.trimmingCharacters(in: .whitespaces).isEmpty { return "未填地址" }
+        return count == 0 ? "还没有模型" : "\(count) 个模型"
     }
 }

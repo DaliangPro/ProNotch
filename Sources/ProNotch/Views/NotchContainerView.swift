@@ -177,26 +177,24 @@ private struct WeatherAlertCardView: View {
         } content: {
             VStack(spacing: 9) {
                 Text("恶劣天气预警")
-                    .font(.system(size: 11, weight: .bold))
+                    .font(.system(size: 11, weight: .medium))
                     .foregroundColor(Self.warnColor)
-                    .padding(.horizontal, 10).padding(.vertical, 3.5)
-                    .background(Capsule().fill(Self.warnColor.opacity(0.16)))
-                HStack(spacing: 14) {
+                HStack(spacing: 12) {
                     Image(systemName: a.symbol)
                         .symbolRenderingMode(.multicolor)
-                        .font(.system(size: 42))
+                        .font(.system(size: 34))
                     Text(a.title)
-                        .font(.system(size: 27, weight: .bold))
-                        .foregroundColor(.white)
+                        .font(.system(size: 22, weight: .medium))
+                        .foregroundColor(DS.ink1)
                 }
                 if !a.detail.isEmpty {
                     Text(a.detail)
-                        .font(.system(size: 13.5))
-                        .foregroundColor(.white.opacity(0.55))
+                        .font(DS.body)
+                        .foregroundColor(DS.ink2)
                 }
                 Text("点击查看详情")
-                    .font(.system(size: 10.5))
-                    .foregroundColor(.white.opacity(0.35))
+                    .font(DS.caption)
+                    .foregroundColor(DS.ink3)
                     .padding(.top, 2)
             }
         }

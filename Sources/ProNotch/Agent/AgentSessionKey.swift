@@ -2,7 +2,7 @@ import Foundation
 
 /// 跨模块统一的会话身份：**来源 + 规范化 ID**。
 ///
-/// 病灶：会话 token 表、hook 事件表、宿主映射表原先都以裸字符串为键，且四家的 ID
+/// 病灶：hook 事件表、宿主映射表原先都以裸字符串为键，且四家的 ID
 /// 格式各不相同——
 ///
 /// | 来源   | 会话文件给的 ID                         | hook 事件报回来的 |
@@ -13,8 +13,7 @@ import Foundation
 /// | Grok   | `<uuid>`（会话目录名）                   | 裸 `<uuid>`       |
 ///
 /// 于是匹配只能靠 `s.id == key || s.id.hasSuffix(key)` 这种模糊比对——它既跨不了
-/// 来源（Claude 的 uuid 完全可能后缀命中 Codex 的文件名，反之亦然），
-/// 也让 `sessionTokens[sessionID]` 在两家撞上同一 UUID 时互相覆盖。
+/// 来源（Claude 的 uuid 完全可能后缀命中 Codex 的文件名，反之亦然）。
 ///
 /// 对策：ID 只在这一处规范化（取结尾那段 UUID），再和来源打包成一个 Hashable 键。
 /// 各模块一律用它，不再各自猜格式。

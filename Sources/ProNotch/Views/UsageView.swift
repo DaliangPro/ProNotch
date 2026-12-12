@@ -34,6 +34,10 @@ struct UsageView: View {
         .padding(.horizontal, ExpandedContentView.pageHInset)   // 左右留白对齐全局基准线
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onAppear { store.refresh() }
+        // 页面常驻，停在额度页收起再展开时 onAppear 不会再来：展开即刷（30 秒节流）
+        .onChange(of: vm.isExpanded) { _, expanded in
+            if expanded { store.refresh() }
+        }
         .pageEntrance($entrancePlayed)
     }
 
@@ -41,16 +45,16 @@ struct UsageView: View {
     private var emptyState: some View {
         VStack(spacing: 10) {
             Image(systemName: "gauge.with.needle")
-                .font(.system(size: 26)).foregroundColor(.white.opacity(0.3))
+                .font(.system(size: 26)).foregroundColor(DS.ink4)
             Text("尚未勾选可查额度的 Agent")
-                .font(.system(size: 13, weight: .medium)).foregroundColor(.white.opacity(0.7))
+                .font(DS.title).foregroundColor(DS.ink2)
             Button {
                 settings.pendingSection = SettingsSection.agent.rawValue
                 quickActions.openAppSettings()
                 vm.collapseNow()   // 收起刘海，别挡住弹出的设置窗口
             } label: {
                 Text("打开设置 → Agent")
-                    .font(.system(size: 12, weight: .semibold)).foregroundColor(.cyan)
+                    .font(.system(size: 12, weight: .medium)).foregroundColor(DS.accent)
             }
             .buttonStyle(.plain)
         }
@@ -67,28 +71,26 @@ private struct QuotaCard: View {
     var entrancePlayed = true
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 6) {
                 BrandIcon(polys: polys)
                     .foregroundColor(iconColor)
                     .frame(width: 13, height: 13)
-                // 标题可截断（"Kimi Code" → "Kimi C…"），徽章锁单行整体保留——
-                // 卡多变窄时绝不允许胶囊里的文字折行（掉字母）
-                Text(title).font(.system(size: 13, weight: .semibold)).foregroundColor(.white)
+                // 标题可截断（"Kimi Code" → "Kimi C…"），套餐名锁单行整体保留——
+                // 卡多变窄时绝不允许套餐名折行（掉字母）
+                Text(title).font(DS.title).foregroundColor(DS.ink1)
                     .lineLimit(1)
                 if let plan = quota?.plan, !plan.isEmpty {
                     Text(plan)
-                        .font(.system(size: 9.5, weight: .semibold)).foregroundColor(.cyan)
+                        .font(DS.secondary).foregroundColor(DS.ink3)
                         .lineLimit(1).fixedSize()
-                        .padding(.horizontal, 6).padding(.vertical, 2)
-                        .background(Capsule().fill(Color.cyan.opacity(0.14)))
                 }
                 Spacer()
             }
             if let q = quota {
                 if let err = q.error {
                     Spacer()
-                    Text(err).font(.system(size: 11.5)).foregroundColor(.white.opacity(0.45))
+                    Text(err).font(DS.secondary).foregroundColor(DS.ink3)
                         .frame(maxWidth: .infinity, alignment: .center)
                     Spacer()
                 } else {
@@ -111,12 +113,12 @@ private struct QuotaCard: View {
                         VStack(alignment: .leading, spacing: 6) {
                             ForEach(q.topTasks) { task in
                                 HStack(spacing: 6) {
-                                    Text(task.name).font(.system(size: 12))
-                                        .foregroundColor(.white.opacity(0.7)).lineLimit(1)
+                                    Text(task.name).font(DS.body)
+                                        .foregroundColor(DS.ink2).lineLimit(1)
                                     Spacer(minLength: 4)
                                     Text("\(Int(task.percentOfTotal.rounded()))%")
-                                        .font(.system(size: 12, weight: .semibold, design: .rounded))
-                                        .foregroundColor(.white.opacity(0.85))
+                                        .font(DS.body.monospacedDigit())
+                                        .foregroundColor(DS.ink1)
                                 }
                             }
                         }
@@ -129,10 +131,9 @@ private struct QuotaCard: View {
                 Spacer()
             }
         }
-        .padding(12)
+        .padding(16)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.white.opacity(0.06)))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.white.opacity(0.08), lineWidth: 0.5))
+        .background(RoundedRectangle(cornerRadius: DS.radiusCard, style: .continuous).fill(DS.card))
     }
 
 }
@@ -147,23 +148,23 @@ private struct WindowRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .firstTextBaseline) {
-                Text(label).font(.system(size: prominent ? 11 : 10.5, weight: .medium))
-                    .foregroundColor(.white.opacity(0.6))
+                Text(label).font(DS.secondary)
+                    .foregroundColor(DS.ink2)
                 Spacer()
                 if let pct = window.usedPercent {
                     Text("\(window.isEstimate ? "≈" : "")\(Int(pct.rounded()))%")
-                        .font(.system(size: prominent ? 20 : 13, weight: .bold, design: .rounded))
+                        .font(prominent ? DS.numeral : DS.body.monospacedDigit())
                         .foregroundColor(barColor(pct))
                 } else if let t = window.usedTokens {
                     Text(Self.tokenText(t))
-                        .font(.system(size: prominent ? 16 : 12, weight: .semibold, design: .rounded))
-                        .foregroundColor(.white.opacity(0.85))
+                        .font(prominent ? .system(size: 16).monospacedDigit() : DS.body.monospacedDigit())
+                        .foregroundColor(DS.ink1)
                 }
             }
             if let pct = window.usedPercent {
                 GeometryReader { geo in
                     ZStack(alignment: .leading) {
-                        Capsule().fill(Color.white.opacity(0.1))
+                        Capsule().fill(DS.raised)
                         // 出场充能：从 0 涨到当前值；数据刷新时 pct 变化不受此动画影响
                         Capsule().fill(barColor(pct))
                             .frame(width: max(3, geo.size.width * min(1, pct / 100)
@@ -172,11 +173,11 @@ private struct WindowRow: View {
                                        value: entrancePlayed)
                     }
                 }
-                .frame(height: prominent ? 6 : 4)
+                .frame(height: 4)
             }
             if let r = window.resetsAt, r > Date() {
                 Text("重置于 \(Self.resetText(r))")
-                    .font(.system(size: 9.5)).foregroundColor(.white.opacity(0.4))
+                    .font(DS.caption).foregroundColor(DS.ink3)
             }
         }
     }
@@ -184,7 +185,7 @@ private struct WindowRow: View {
     private func barColor(_ pct: Double) -> Color {
         if pct >= 85 { return Color(hex: "#FF453A") }
         if pct >= 60 { return Color(hex: "#FF9F0A") }
-        return .cyan
+        return DS.accent
     }
 
     private static func tokenText(_ t: Int) -> String {

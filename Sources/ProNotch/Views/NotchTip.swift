@@ -41,11 +41,9 @@ struct NotchTip: ViewModifier {
                         .padding(.horizontal, 9)
                         .padding(.vertical, 5)
                         .background(
-                            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                .fill(Color.black.opacity(0.92))
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                        .strokeBorder(Color.white.opacity(0.14), lineWidth: 0.5))
+                            // 刘海底是纯黑：提示用亮一档的实色托起来，不描边
+                            RoundedRectangle(cornerRadius: DS.radiusInner, style: .continuous)
+                                .fill(Color(white: 0.2))
                         )
                         // 都是「让开控件本身」：往下弹让过 31pt 高的按钮，往上弹让过图标加间距
                         .offset(y: edge == .below ? 32 : -22)

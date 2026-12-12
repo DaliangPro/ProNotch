@@ -99,7 +99,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         // 余下两条路径都要完整数据层。ChatStore 仍排在 SnippetStore 之后建，理由同上
         env = AppEnvironment(
             launcher: launcher, clipboard: clipboard, snippets: snippets,
-            chat: ChatStore(), usage: UsageStore(), agentSessions: AgentSessionsStore(),
+            chat: ChatStore(), usage: UsageStore(), agentHosts: AgentHostStore(),
             agentActivity: AgentActivityStore(), agentCompletion: AgentCompletionStore(),
             quickActions: QuickActionsStore(), settings: SettingsStore(),
             memory: MemoryStore(), disk: DiskStore(), weather: WeatherStore(),
@@ -277,7 +277,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         // source 参数即 AgentKind 的 rawValue（claude/codex/kimi/grok），支持光晕的家统一走这一条路
         guard let kind = source.flatMap(AgentKind.init(rawValue:)), kind.supportsGlow else { return }
 
-        // 开工信号到此为止：只更新槽位要的活动状态，不碰光晕也不动会话表
+        // 开工信号到此为止：只更新槽位要的活动状态，不碰光晕
         guard action == "done" else {
             env?.agentActivity.markBusy(kind, session: session)
             // 开工/收工都埋一条：这条链路成功时在界面之外没有任何可观测点
@@ -289,18 +289,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         env?.agentActivity.markIdle(kind, session: session)
         AppLog.app.debug("槽位记账：\(kind.rawValue, privacy: .public) 收工")
         let effectiveHost = (host?.isEmpty == false) ? host
-            : env?.agentSessions.knownHost(for: session, source: kind)
+            : env?.agentHosts.knownHost(for: session, source: kind)
         // 卡面名字优先对话名：Codex 桌面版每个对话的 cwd 是自动起的短目录（如 …/2026-10-03/c），
         // 只显示目录末段就成了「c」这种一两个字母（大梁老师 2026-10-03 反馈）。
-        // 取不到对话名再退项目名：钩子从载荷的 cwd 抠（v14 起）；老脚本或载荷里没有 cwd 时，查监控台会话表兜底
-        let known = env?.agentSessions.sessions.first { $0.source == kind && $0.id == session }
-        var project = AgentSessionsStore.conversationTitle(source: kind, session: session) ?? known?.title ?? ""
+        // 取不到对话名再退项目名：钩子从载荷的 cwd 抠（v14 起）
+        var project = AgentHostStore.conversationTitle(source: kind, session: session) ?? ""
         if project.isEmpty {
             project = AgentCompletionNotice.decodeProject(items?.first(where: { $0.name == "project" })?.value ?? "")
         }
-        if project.isEmpty, !session.isEmpty { project = known?.projectName ?? "" }
         glowController?.notifyCompletion(kind, host: effectiveHost, session: session, project: project)
-        env?.agentSessions.markTurnEnded(session: session, source: kind, host: host)
+        env?.agentHosts.recordHost(session: session, source: kind, host: host)
     }
 
     /// 应用更名（NotchHub → ProNotch，bundle id 一并变更）的一次性数据搬家：

@@ -87,7 +87,7 @@ final class UsageStatusItemController {
                 self?.dismissPanel()
                 NotificationCenter.default.post(name: .proNotchOpenSettings, object: nil)
             }))
-        let p = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 320, height: 380),
+        let p = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 336, height: 380),
                         styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         p.isOpaque = false
         p.backgroundColor = .clear   // 圆角外透明——无系统毛玻璃、无指向箭头
@@ -104,7 +104,7 @@ final class UsageStatusItemController {
         if panel.isVisible { dismissPanel(); return }
         guard let button = statusItem?.button, let bwin = button.window else { return }
         env.usage.refresh(force: true)
-        panel.setContentSize(panel.contentView?.fittingSize ?? NSSize(width: 320, height: 380))
+        panel.setContentSize(panel.contentView?.fittingSize ?? NSSize(width: 336, height: 380))
         let br = bwin.convertToScreen(button.convert(button.bounds, to: nil))   // 按钮屏幕坐标
         // 水平中心对齐按钮、贴按钮下方；靠屏幕边放不下时贴边收回（留 4pt），不出屏
         var x = br.midX - panel.frame.width / 2
@@ -185,6 +185,7 @@ final class UsageStatusItemController {
         .codex: .systemCyan,
         .grok: .systemGray,
         .kimi: NSColor(srgbRed: 0.102, green: 0.102, blue: 0.102, alpha: 1),     // 月之暗面黑 #1A1A1A
+        .antigravity: NSColor(srgbRed: 0.259, green: 0.522, blue: 0.957, alpha: 1),   // Google 蓝 #4285F4
     ]
 
     /// 额度栏该列哪几家：双重过滤——接入勾选（设置 → Agent 每家总开关）∩

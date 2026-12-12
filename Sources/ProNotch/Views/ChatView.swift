@@ -14,7 +14,8 @@ private extension View {
     }
 }
 
-/// 会话栏 / 对话窗的统一外框：圆角 + 极淡填充 + 细描边，给左右两块明确边界
+/// 会话栏 / 对话窗的统一底板：圆角 + 浅填充，靠底色给左右两块明确边界（不描边，
+/// 整个界面不用线条分区——大梁老师 2026-12-12）
 private struct ChatPanelFrame: ViewModifier {
     /// 独立窗口传 false：那边走「无框留白」。侧栏一个框、消息区一个框、输入框再一个框，
     /// 三层套嵌在独立窗口里像网页 div 拼的——这正是大梁老师说「不优雅」的地方（2026-07-29）
@@ -22,9 +23,7 @@ private struct ChatPanelFrame: ViewModifier {
     func body(content: Content) -> some View {
         content
             .background(RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(Color.white.opacity(bordered ? 0.025 : 0)))
-            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .strokeBorder(Color.white.opacity(bordered ? 0.1 : 0), lineWidth: 1))
+                .fill(Color.white.opacity(bordered ? 0.05 : 0)))
     }
 }
 
@@ -300,11 +299,15 @@ struct ChatView: View {
             Text(store.providers.count > 1 ? "这套配置还没填 Key" : "还没配置 AI 接口")
                 .font(.system(size: 12)).foregroundColor(.white.opacity(0.65))
             Text(store.providers.count > 1
-                 ? "点右上角切到已配好的那套，或去「设置 → AI 闪问」补全这套"
+                 ? "在下方切到已配好的那套，或去「设置 → AI 闪问」补全这套"
                  : "在「设置 → AI 闪问」填入 API 地址、Key 和模型即可开聊")
                 .font(.system(size: 10.5)).foregroundColor(.white.opacity(0.4))
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
+            // 多套配置时把切换器摆在这儿：未配置态不显示输入框，输入框里那份够不着
+            if store.providers.count > 1 {
+                ModelSwitcher()
+            }
             Button {
                 settings.pendingSection = SettingsSection.chat.rawValue
                 quickActions.openAppSettings()
@@ -328,8 +331,8 @@ struct ChatView: View {
     private var sidebarDivider: some View {
         Rectangle()
             // 两侧已有边框，静态时分隔线隐形，仅悬停/拖拽淡显作提示
-            .fill(Color.white.opacity(dividerHover || dragBaseWidth != nil ? 0.28
-                                                                          : (host.inNotch ? 0 : 0.05)))
+            // 静态隐形（不用线条分区），悬停/拖拽时才淡显，提示这里能拖
+            .fill(Color.white.opacity(dividerHover || dragBaseWidth != nil ? 0.28 : 0))
             .frame(width: 1)
             .padding(.vertical, 4)
             .padding(.horizontal, 4)
@@ -471,10 +474,7 @@ struct ChatView: View {
                                 .padding(.horizontal, host.inNotch ? 9 : 12)
                                 .padding(.vertical, host.inNotch ? 4 : 6)
                                 .background(Capsule().fill(host.inNotch
-                                    ? Color.white.opacity(0.08) : ChatWindowPalette.surface1))
-                                .overlay(Capsule().strokeBorder(host.inNotch
-                                    ? Color.white.opacity(0.12) : ChatWindowPalette.border,
-                                    lineWidth: 0.5))
+                                    ? Color.white.opacity(0.1) : ChatWindowPalette.surface2))
                         }
                         .buttonStyle(.plain)
                         .frame(maxWidth: .infinity)
@@ -592,8 +592,7 @@ struct ChatView: View {
                             .font(.system(size: 11, weight: .semibold))
                             .foregroundStyle(.white.opacity(0.75))
                             .frame(width: 32, height: 32)
-                            .background(Circle().fill(ChatWindowPalette.surface1))
-                            .overlay(Circle().strokeBorder(ChatWindowPalette.border, lineWidth: 0.5))
+                            .background(Circle().fill(ChatWindowPalette.surface2))
                             .shadow(color: .black.opacity(0.35), radius: 8, y: 2)
                     }
                     .buttonStyle(.plain)
@@ -628,12 +627,20 @@ struct ChatView: View {
 
     private var inputBar: some View {
         HStack(alignment: .bottom, spacing: 8) {   // 输入框长高时按钮贴底（IM 习惯）
+            // 模型切换收进输入框（2026-12-12 两排合一后顶排不再放页面控件），与独立窗口同一位置。
+            // 多套配置时常驻（哪怕当前套没 Key），好让用户直接切到配好的那套
+            if store.isConfigured || store.providers.count > 1 {
+                ModelSwitcher(dropUp: true)
+            }
+            if store.isConfigured {
+                ConnectivityLight()
+            }
             Button {
                 store.webSearchEnabled.toggle()
             } label: {
                 Image(systemName: "globe")
                     .font(.system(size: 13))
-                    .foregroundColor(store.webSearchEnabled ? .cyan : .white.opacity(0.35))
+                    .foregroundColor(store.webSearchEnabled ? DS.accent : .white.opacity(0.35))
             }
             .buttonStyle(.plain)
             // 用自绘气泡而非 .help：刘海是非激活面板，系统 tooltip 在这儿根本不弹
@@ -644,7 +651,7 @@ struct ChatView: View {
                 store.thinkingEnabled.toggle()
             } label: {
                 ThinkingBubbleIcon()
-                    .foregroundColor(store.thinkingEnabled ? .cyan : .white.opacity(0.35))
+                    .foregroundColor(store.thinkingEnabled ? DS.accent : .white.opacity(0.35))
             }
             .buttonStyle(.plain)
             .notchTip(ChatComposer.ToolToggle.thinking.hint(on: store.thinkingEnabled),
@@ -754,7 +761,7 @@ struct ChatView: View {
                 .onChange(of: store.focusInputTick) { _, _ in inputFocused = true }
                 .padding(.top, 2)
             HStack(spacing: 7) {
-                ModelSwitcher(dropUp: true)
+                ModelSwitcher(dropUp: true, handlesShortcut: true)
                 // 图标与刘海用同一套（大梁老师定）：地球 + 那张思考气泡原件，
                 // 同一个功能在两处不该长两个样
                 // 中文加回来，并且深度思考在前、联网在后（大梁老师 2026-07-31 两次调整：
@@ -826,9 +833,7 @@ struct ChatView: View {
                         radius: 4)
                 .shadow(color: inputFocused ? Self.accent.opacity(0.16) : .clear,
                         radius: 13)
-                .overlay(shape.strokeBorder(inputFocused ? Self.accent.opacity(0.32)
-                                                         : ChatWindowPalette.border,
-                                            lineWidth: inputFocused ? 0.8 : 0.5))
+                // 不描边：未聚焦靠底色、聚焦靠光晕（整个界面不用线条分区）
         }
         .animation(.easeOut(duration: 0.18), value: inputFocused)
         // 外缘与消息栏同一档（§6.3），左右下三边一条线
@@ -1097,11 +1102,11 @@ private struct MessageBubble: View {
                             // 刘海仍是原来那条紧凑提示
                             HStack(spacing: 3) {
                                 Image(systemName: "globe")
-                                    .font(.system(size: 8))
-                                Text("已参考 \(count) 条搜索结果")
                                     .font(.system(size: 9))
+                                Text("已参考 \(count) 条搜索结果")
+                                    .font(DS.caption)
                             }
-                            .foregroundColor(.cyan.opacity(0.75))
+                            .foregroundColor(DS.ink3)
                         }
                         if let data = message.imageData, let img = NSImage(data: data) {
                             Image(nsImage: img).resizable().scaledToFit()
@@ -1240,9 +1245,7 @@ private struct MessageBubble: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("第 \(index + 1) 个来源：\(source.title)，来自 \(source.domain)")
-                if index < shown.count - 1 {
-                    Rectangle().fill(Color.white.opacity(0.07)).frame(height: 1)
-                }
+                // 来源之间不画分隔线，行高与内边距已足够区分
             }
             if sources.count > 5, !showAllSources {
                 Button { showAllSources = true } label: {
@@ -1257,9 +1260,7 @@ private struct MessageBubble: View {
             }
         }
         .background(RoundedRectangle(cornerRadius: 12, style: .continuous)
-            .fill(ChatWindowPalette.surfaceInset))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
-            .strokeBorder(ChatWindowPalette.border, lineWidth: 1))
+            .fill(ChatWindowPalette.surface1))
         .frame(maxWidth: 760, alignment: .leading)
     }
 

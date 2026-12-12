@@ -56,6 +56,7 @@ enum PrefKey {
     static let glowCodexColorHex = "glowCodexColorHex"
     static let glowKimiColorHex = "glowKimiColorHex"
     static let glowGrokColorHex = "glowGrokColorHex"
+    static let glowAntigravityColorHex = "glowAntigravityColorHex"
     static let glowBreathPeriod = "glowBreathPeriod"
     static let glowIntensity = "glowIntensity"
     static let glowThickness = "glowThickness"
@@ -63,6 +64,8 @@ enum PrefKey {
     static let agentAlertStyle = "agentAlertStyle"
     /// 完成提醒勾选哪些家（AgentKind rawValue 数组），独立于 enabledAgents 与总开关
     static let alertAgents = "alertAgents"
+    /// 见过的「支持完成提醒」的家：升级新接入提醒的家据此默认勾上一次
+    static let alertKnownKinds = "alertKnownKinds"
 
     // MARK: - 截图翻译
     static let translateTargetLang = "translateTargetLang"
@@ -92,6 +95,7 @@ enum PrefDefault {
     static let glowCodexColor = "#0A84FF"
     static let glowKimiColor = "#2ED3B7"
     static let glowGrokColor = "#FFFFFF"
+    static let glowAntigravityColor = "#4285F4"   // Google 蓝
     static let translateTargetLang = "中文"
 
     /// 注册默认值。
@@ -114,6 +118,7 @@ enum PrefDefault {
             PrefKey.glowCodexColorHex: glowCodexColor,
             PrefKey.glowKimiColorHex: glowKimiColor,
             PrefKey.glowGrokColorHex: glowGrokColor,
+            PrefKey.glowAntigravityColorHex: glowAntigravityColor,
             PrefKey.glowBreathPeriod: 3.2,
             PrefKey.glowIntensity: 0.9,
             PrefKey.glowThickness: 90.0,

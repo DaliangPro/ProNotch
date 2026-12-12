@@ -7,14 +7,13 @@ import SwiftUI
 struct AgentCompletionCardView: View {
     @EnvironmentObject var vm: NotchViewModel
     @EnvironmentObject var completion: AgentCompletionStore
-    @EnvironmentObject var sessions: AgentSessionsStore
 
     /// 正在展示的内容：退场动画期间仍要有东西可画，与 store 解耦（同预警卡）
     @State private var displayed: AgentCompletionNotice?
     /// 出场/退场开关：驱动揭示裁剪与过冲弹跳
     @State private var shown = false
 
-    /// 展开态不显示：面板都开着，Agent 页的会话卡本身就在讲这件事
+    /// 展开态不显示：这块卡是从收起态刘海长出来的，面板展开时没有它的位置
     private var showing: Bool { completion.notice != nil && !vm.isExpanded }
 
     /// 卡宽。两侧小图标要随卡张开外移到卡的两边（见 `NotchViewModel.grownCardWidth`）
@@ -130,16 +129,10 @@ struct AgentCompletionCardView: View {
         return nil
     }
 
-    /// 跳到那个会话所在的终端 / IDE / 桌面版。
-    ///
-    /// 会话在监控台列表里就走 `activate`（顺带把该会话的「该你了」标记清掉，
-    /// 语义一致：你已经去处理了）；不在列表里（刘海收起时监控台不扫描，新会话可能还没进表）
-    /// 就直接按 hook 报来的宿主 bundle id 前置那个 App
+    /// 跳到那个会话所在的终端 / IDE / 桌面版：按 hook 报来的宿主 bundle id 前置那个 App，
+    /// 没报过宿主则回退该 Agent 桌面版。用 openApplication(activates:true)——
+    /// 后台 App（无 Dock 图标）直接 activate() 常被系统忽略，openApplication 等价「点 Dock 图标」
     private func jump(_ n: AgentCompletionNotice) {
-        if let s = sessions.sessions.first(where: { $0.source == n.source && $0.id == n.session }) {
-            sessions.activate(s)
-            return
-        }
         let candidates = [n.host, n.source.appBundleID].compactMap { $0 }.filter { !$0.isEmpty }
         for bid in candidates {
             guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bid) else { continue }

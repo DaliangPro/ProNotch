@@ -10,6 +10,8 @@ struct QuotaWindow: Sendable {
     var isEstimate: Bool         // true=本地估算（非官方数字）
     /// 只管某个模型的窗口叫什么（如 Claude 的 Fable 周额度）；nil=管全部用量的窗口
     var scopeName: String?
+    /// 所属模型组（Antigravity 按组分额度：「Gemini」「Claude」各有 5 小时窗和周窗）；nil=不分组
+    var group: String? = nil
 
     /// 窗口时长显示名，按真实分钟数生成——服务商改窗口（如 Codex 取消 5 小时窗只留周额度）标签自动跟上
     var label: String {
@@ -19,10 +21,7 @@ struct QuotaWindow: Sendable {
     }
 
     /// 界面上这一条叫什么：限定模型的窗口报模型名（"Fable"），其余报时长（"5 小时"）
-    var displayName: String { scopeName ?? label }
-
-    /// 面板里的小节标题。模型名与「额度」之间留空格（"Fable 额度"），中文时长不留（"7 天额度"）
-    var blockTitle: String { scopeName == nil ? "\(label)额度" : "\(displayName) 额度" }
+    var displayName: String { group.map { "\($0) · \(label)" } ?? scopeName ?? label }
 }
 
 /// 一个服务（Claude Code / Codex）的额度快照
@@ -48,8 +47,7 @@ struct UsageSnapshot: Sendable {
     var claude: ServiceQuota?
     var grok: ServiceQuota?
     var kimi: ServiceQuota?
-    /// 键含来源：四家的 UUID 空间彼此独立，裸 ID 作键会让撞上同一 UUID 的两家互相覆盖
-    var sessionTokens: [AgentSessionKey: Int] = [:]
+    var antigravity: ServiceQuota? = nil
 }
 
 /// 额度数据的来源。抽成协议是为了让"迟到结果"可测：
@@ -58,13 +56,14 @@ protocol UsageLoading: Sendable {
     func load(enabled: Set<AgentKind>) async -> UsageSnapshot
 }
 
-/// 生产实现：按勾选并发拉四家额度 + 扫会话 token
+/// 生产实现：按勾选并发拉四家额度 + 扫会话 token 排出 Top 任务
 struct ProductionUsageLoader: UsageLoading {
     func load(enabled: Set<AgentKind>) async -> UsageSnapshot {
         let cx = enabled.contains(.codex) ? await CodexQuotaLoader.load() : nil
         let cl = enabled.contains(.claude) ? await ClaudeQuotaLoader.load() : nil
         let gr = enabled.contains(.grok) ? await GrokQuotaLoader.load() : nil
         let km = enabled.contains(.kimi) ? await KimiQuotaLoader.load() : nil
+        let ag = enabled.contains(.antigravity) ? await AntigravityQuotaLoader.load() : nil
         // 每会话 token 统计（与额度数据源解耦）；Top 5 占比锚定周额度已用%（无周窗则退 5 小时窗）。
         // token 窗口锚到额度窗口的起点（resetsAt − 窗长）：分子分母同一段时间，
         // 重置前的老会话不再来分当前额度（大梁老师 2026-08-03「Codex 严重不准」）
@@ -92,22 +91,7 @@ struct ProductionUsageLoader: UsageLoading {
             claude: cl.map { q in var q = q; q.topTasks = claudeTop; return q },
             grok: gr.map { q in var q = q; q.topTasks = grokTop; return q },
             kimi: km.map { q in var q = q; q.topTasks = kimiTop; return q },
-            sessionTokens: Self.tokenTable([
-                (.claude, claudeSessions), (.codex, codexSessions),
-                (.kimi, kimiSessions), (.grok, grokSessions),
-            ]))
-    }
-
-    /// 归并四家的每会话 token。同一家内同键重复（Codex 子代理聚合后可能出现）取和，
-    /// 跨家因为键含来源不会相遇
-    static func tokenTable(_ groups: [(AgentKind, [SessionUsage.Scanned])]) -> [AgentSessionKey: Int] {
-        var table: [AgentSessionKey: Int] = [:]
-        for (source, scanned) in groups {
-            for item in scanned {
-                table[AgentSessionKey(source: source, rawID: item.id), default: 0] += item.tokens
-            }
-        }
-        return table
+            antigravity: ag)   // Antigravity 无本地会话 token 可扫，不出 Top 任务
     }
 }
 
@@ -120,8 +104,7 @@ final class UsageStore: ObservableObject {
     @Published private(set) var claude: ServiceQuota?
     @Published private(set) var grok: ServiceQuota?
     @Published private(set) var kimi: ServiceQuota?
-    /// 会话键 → 有效 token（Agent 会话页用）。键含来源，两家撞上同一 UUID 也不会互相覆盖
-    @Published private(set) var sessionTokens: [AgentSessionKey: Int] = [:]
+    @Published private(set) var antigravity: ServiceQuota?
     @Published private(set) var refreshing = false
     private var lastRefresh: Date = .distantPast
     private let loader: UsageLoading
@@ -150,6 +133,7 @@ final class UsageStore: ObservableObject {
         case .codex: return codex
         case .grok: return grok
         case .kimi: return kimi
+        case .antigravity: return antigravity
         }
     }
 
@@ -162,6 +146,7 @@ final class UsageStore: ObservableObject {
         if !enabled.contains(.codex) { codex = nil }
         if !enabled.contains(.grok) { grok = nil }
         if !enabled.contains(.kimi) { kimi = nil }
+        if !enabled.contains(.antigravity) { antigravity = nil }
         SessionUsage.clearCaches(keeping: enabled)
         MemoryRelief.relieveSoon()
         cancelRefresh()
@@ -176,7 +161,7 @@ final class UsageStore: ObservableObject {
         claude = snapshot.claude
         grok = snapshot.grok
         kimi = snapshot.kimi
-        sessionTokens = snapshot.sessionTokens
+        antigravity = snapshot.antigravity
     }
 
     /// 取消在途刷新：代际前进（迟到结果自动作废）、任务取消、`refreshing` 复位。
@@ -187,14 +172,6 @@ final class UsageStore: ObservableObject {
         refreshTask = nil
         pendingForce = false
         refreshing = false
-    }
-
-    /// 顺带刷新（Agent 页心跳专用，5 分钟节流）：那边 8 秒一跳只为拿每会话 token 消耗，
-    /// 走 refresh() 会被 30 秒节流放行，等于停在 Agent 页就每 30 秒给 Kimi/Grok 各来一次
-    /// token 交换——比额度栏自己的定时还密。token 消耗是慢变量，跟兜底同频足够
-    func refreshIncidental() {
-        guard Date().timeIntervalSince(lastRefresh) > 300 else { return }
-        refresh()
     }
 
     /// 刷新（30 秒节流，force 忽略节流）。文件扫描在后台线程，主线程只收结果。
@@ -233,7 +210,7 @@ final class UsageStore: ObservableObject {
         claude = Self.merged(snapshot.claude, previous: claude, enabled: enabled.contains(.claude))
         grok = Self.merged(snapshot.grok, previous: grok, enabled: enabled.contains(.grok))
         kimi = Self.merged(snapshot.kimi, previous: kimi, enabled: enabled.contains(.kimi))
-        sessionTokens = snapshot.sessionTokens
+        antigravity = Self.merged(snapshot.antigravity, previous: antigravity, enabled: enabled.contains(.antigravity))
         // 扫描是全 App 最大的瞬时分配源（transcript 全库 GB 级），
         // 收尾把 libmalloc 攒下的空闲大块还给系统，压常驻 footprint
         MemoryRelief.relieveSoon()

@@ -3,23 +3,29 @@ import SwiftUI
 // 设置页设计语言（2026-09-21 最终版，大梁老师定）：
 // - 选择控件只留一种：单选用分段（SegmentedPicker），多选用选片（ChipGroup），长列表用下拉（PopupMenu）
 // - 点亮即在用：选片、磁贴靠亮暗表示状态，不加对勾、不加外框
-// - 按钮只用文字（TextButton）：白色为操作、红色为破坏性；实心按钮只在弹层的「完成」
-// - 卡片无描边、无状态圆点；副标题只留会改变决定的
+// - 按钮（TextButton）是浅底胶囊：白字为操作、红字为破坏性；强调色实心按钮只在弹层的「完成」
+// - 无状态圆点；副标题只留会改变决定的
+// - 页面不再放大标题：侧栏选中项已经说明在哪一页（2026-12-12）
+// - 相关功能合成一张卡（比窗口底亮一档），卡内行与行之间不画线、不留缝
+// - 卡外的小标题、说明文字与卡内文字对齐同一条竖线（都缩进一个行内边距），
+//   不与卡片边缘对齐
 // - 深层内容折进弹层 / 条件显示，页面默认一屏放下
 
-struct PageTitle: View {
-    let title: String
-    var body: some View {
-        Text(title).font(.system(size: 17, weight: .semibold)).foregroundColor(SettingsTheme.text)
-    }
-}
-
+/// 分组小标题：左缘与卡内行标题对齐（缩进一个行内边距）。上方多留 8 与上一组拉开，
+/// 下方收 8 贴近本组卡片——页面 VStack 的统一间距 14 不用逐页改
 struct SectionLabel: View {
     let text: String
     var body: some View {
-        Text(text).font(.system(size: 12, weight: .semibold))
-            .foregroundColor(SettingsTheme.textSecondary).padding(.leading, 2)
+        Text(text).font(.system(size: 12, weight: .medium))
+            .foregroundColor(SettingsTheme.textMuted)
+            .padding(.leading, SettingsRowMetrics.inset)
+            .padding(.top, 8).padding(.bottom, -8)
     }
+}
+
+enum SettingsRowMetrics {
+    /// 行内容的左右内边距；卡外的小标题、说明、标题行按钮都按它缩进，与卡内文字对齐
+    static let inset: CGFloat = 14
 }
 
 /// 小节标题 + 右侧操作（如「新增」「重新扫描」）
@@ -31,6 +37,8 @@ struct SettingsSectionHeader<Trailing: View>: View {
             SectionLabel(text: text)
             Spacer()
             trailing
+                .padding(.trailing, SettingsRowMetrics.inset)
+                .padding(.top, 8).padding(.bottom, -8)
         }
     }
 }
@@ -40,28 +48,32 @@ struct SettingsNote: View {
     let text: String
     var body: some View {
         Text(text).font(.system(size: 12)).foregroundColor(SettingsTheme.textMuted)
-            .fixedSize(horizontal: false, vertical: true).padding(.leading, 2)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, SettingsRowMetrics.inset)
     }
 }
 
-/// 卡片：实色填充、无描边
+/// 卡片：一组相关功能，实色填充、无描边
 struct SettingsCard<Content: View>: View {
     @ViewBuilder var content: Content
     var body: some View {
         VStack(spacing: 0) { content }
-            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(SettingsTheme.card))
+            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(SettingsTheme.card))
     }
 }
 
+/// 卡内行与行之间：不画任何东西，行与行直接相接
 struct CardDivider: View {
     var body: some View {
-        Rectangle().fill(SettingsTheme.divider).frame(height: 1).padding(.leading, 14)
+        EmptyView()
     }
 }
 
 /// 标准行：左标题（可带副标题），右侧任意控件
 struct SettingsRow<Trailing: View>: View {
     let title: String
+    /// 行首图标（SF Symbols）：用图标代替副标题说明这一行管什么
+    var icon: String? = nil
     var subtitle: String? = nil
     /// 副标题最多几行（nil = 不限，按内容折行）
     var subtitleLines: Int? = nil
@@ -69,6 +81,12 @@ struct SettingsRow<Trailing: View>: View {
 
     var body: some View {
         HStack(spacing: 12) {
+            if let icon {
+                Image(systemName: icon).font(.system(size: 13))
+                    .foregroundColor(SettingsTheme.textSecondary)
+                    .frame(width: 18)
+                    .padding(.trailing, -2)
+            }
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(.system(size: 13)).foregroundColor(SettingsTheme.text).lineLimit(1)
                 if let subtitle {
@@ -80,7 +98,7 @@ struct SettingsRow<Trailing: View>: View {
             Spacer(minLength: 8)
             trailing
         }
-        .padding(.horizontal, 14).padding(.vertical, 11)
+        .padding(.horizontal, SettingsRowMetrics.inset).padding(.vertical, 11)
     }
 }
 
@@ -101,7 +119,7 @@ struct SettingsVRow<Content: View>: View {
             content
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 14).padding(.vertical, 11)
+        .padding(.horizontal, SettingsRowMetrics.inset).padding(.vertical, 11)
     }
 }
 
@@ -181,6 +199,8 @@ struct SegmentedPicker<T: Hashable>: View {
 struct ChipGroup<T: Hashable>: View {
     let options: [T]
     let title: (T) -> String
+    /// 选片前的图标（SF Symbols），nil = 纯文字
+    var icon: ((T) -> String)? = nil
     let isOn: (T) -> Bool
     let toggle: (T) -> Void
 
@@ -189,13 +209,16 @@ struct ChipGroup<T: Hashable>: View {
             ForEach(options, id: \.self) { opt in
                 let on = isOn(opt)
                 Button { toggle(opt) } label: {
-                    Text(title(opt)).font(.system(size: 12))
-                        .foregroundColor(on ? SettingsTheme.text : SettingsTheme.textMuted)
-                        .padding(.horizontal, 10).padding(.vertical, 4)
-                        .background(RoundedRectangle(cornerRadius: 6, style: .continuous)
-                            .fill(on ? SettingsTheme.fillOn : SettingsTheme.fillOff))
-                        .contentShape(Rectangle())
-                        .animation(.easeOut(duration: 0.15), value: on)
+                    HStack(spacing: 5) {
+                        if let icon { Image(systemName: icon(opt)).font(.system(size: 11)) }
+                        Text(title(opt)).font(.system(size: 12))
+                    }
+                    .foregroundColor(on ? SettingsTheme.text : SettingsTheme.textMuted)
+                    .padding(.horizontal, 10).padding(.vertical, 4)
+                    .background(RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(on ? SettingsTheme.fillOn : SettingsTheme.fillOff))
+                    .contentShape(Rectangle())
+                    .animation(.easeOut(duration: 0.15), value: on)
                 }
                 .buttonStyle(.plain)
             }
@@ -213,14 +236,16 @@ struct SettingsTile<Leading: View>: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 7) {
+            HStack(spacing: 6) {
                 leading
                 Text(title).font(.system(size: 13))
                     .foregroundColor(isOn ? SettingsTheme.text : SettingsTheme.textMuted)
                     .lineLimit(1).minimumScaleFactor(0.7)
                     .layoutPriority(1)
             }
-            .padding(.horizontal, 10).padding(.vertical, 11)
+            // 左边距与卡内文字同为一个行内边距（磁贴里外的文字对齐）；右边距收窄，
+            // 五张并排时给名字多留地方，免得「Antigravity」被截
+            .padding(.leading, SettingsRowMetrics.inset).padding(.trailing, 6).padding(.vertical, 11)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(RoundedRectangle(cornerRadius: 8, style: .continuous)
                 .fill(isOn ? SettingsTheme.tileOn : SettingsTheme.fillOff))
@@ -231,22 +256,47 @@ struct SettingsTile<Leading: View>: View {
     }
 }
 
-/// 文字按钮：白色中等字重为操作，红色为破坏性
+/// 次级按钮：浅底胶囊，用底色而不是描边给出按钮边缘；白字为操作，红字为破坏性
 struct TextButton: View {
     let title: String
     var destructive = false
     var disabled = false
     let action: () -> Void
+    @State private var hovering = false
 
     var body: some View {
         Button(action: action) {
             Text(title).font(.system(size: 12, weight: .medium))
                 .foregroundColor(disabled ? SettingsTheme.textMuted
                                  : (destructive ? SettingsTheme.danger : SettingsTheme.text))
-                .contentShape(Rectangle())
+                .padding(.horizontal, 12).padding(.vertical, 4)
+                .background(Capsule().fill(Color.white.opacity(hovering && !disabled ? 0.16 : 0.1)))
+                .contentShape(Capsule())
         }
         .buttonStyle(.plain)
+        .onHover { hovering = $0 }
         .disabled(disabled)
+    }
+}
+
+/// 图标按钮（打开链接）：与 TextButton 同一套浅底，做成正圆
+struct IconLinkButton: View {
+    let icon: String
+    let help: String
+    let url: URL
+    @State private var hovering = false
+
+    var body: some View {
+        Link(destination: url) {
+            Image(systemName: icon).font(.system(size: 11, weight: .medium))
+                .foregroundColor(SettingsTheme.text)
+                .frame(width: 26, height: 26)
+                .background(Circle().fill(Color.white.opacity(hovering ? 0.16 : 0.1)))
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .help(help)
     }
 }
 
@@ -283,7 +333,7 @@ struct SettingsSlider: View {
             Text(display).font(.system(size: 12)).foregroundColor(SettingsTheme.textMuted)
                 .frame(width: 52, alignment: .trailing)
         }
-        .padding(.horizontal, 14).padding(.vertical, 8)
+        .padding(.horizontal, SettingsRowMetrics.inset).padding(.vertical, 8)
     }
 }
 
@@ -303,7 +353,7 @@ struct ThemedTextField: View {
         }
         .textFieldStyle(.plain).font(.system(size: 13)).foregroundColor(SettingsTheme.text)
         .padding(.horizontal, 10).padding(.vertical, 6)
-        .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(SettingsTheme.bg))
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(SettingsTheme.bg))
     }
 }
 

@@ -32,7 +32,7 @@ struct EndpointSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("编辑服务商").font(.system(size: 15, weight: .semibold)).foregroundColor(SettingsTheme.text)
+            Text("编辑服务商").font(.system(size: 15, weight: .medium)).foregroundColor(SettingsTheme.text)
 
             field("名称") { ThemedTextField(placeholder: "如 DeepSeek / 百炼", text: $name) }
             field("API 地址") { ThemedTextField(placeholder: "https://api.deepseek.com", text: $baseURL) }
@@ -66,7 +66,7 @@ struct EndpointSheet: View {
                                 }
                             }
                             .padding(.horizontal, 12).padding(.vertical, 8)
-                            CardDivider().padding(.leading, -2)
+                            CardDivider()
                         }
                     }
                 }
@@ -96,9 +96,9 @@ struct EndpointSheet: View {
                 Spacer()
                 TextButton(title: "取消", action: onCancel)
                 Button(action: onDone) {
-                    Text("完成").font(.system(size: 13, weight: .semibold)).foregroundColor(.white)
+                    Text("完成").font(.system(size: 13, weight: .medium)).foregroundColor(.white)
                         .padding(.horizontal, 16).padding(.vertical, 6)
-                        .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(SettingsTheme.accent))
+                        .background(Capsule().fill(SettingsTheme.accent))
                 }
                 .buttonStyle(.plain).keyboardShortcut(.defaultAction)
             }
@@ -211,7 +211,7 @@ struct TranslatePromptSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("翻译提示词").font(.system(size: 15, weight: .semibold)).foregroundColor(SettingsTheme.text)
+            Text("翻译提示词").font(.system(size: 15, weight: .medium)).foregroundColor(SettingsTheme.text)
             TextEditor(text: $settings.translatePrompt)
                 .font(.system(size: 12)).foregroundColor(SettingsTheme.text)
                 .scrollContentBackground(.hidden)
@@ -222,9 +222,9 @@ struct TranslatePromptSheet: View {
                 Spacer()
                 TextButton(title: "恢复默认") { settings.translatePrompt = SettingsStore.defaultTranslatePrompt }
                 Button { dismiss() } label: {
-                    Text("完成").font(.system(size: 13, weight: .semibold)).foregroundColor(.white)
+                    Text("完成").font(.system(size: 13, weight: .medium)).foregroundColor(.white)
                         .padding(.horizontal, 16).padding(.vertical, 6)
-                        .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(SettingsTheme.accent))
+                        .background(Capsule().fill(SettingsTheme.accent))
                 }
                 .buttonStyle(.plain).keyboardShortcut(.defaultAction)
             }

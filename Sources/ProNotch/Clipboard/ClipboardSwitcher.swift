@@ -508,12 +508,10 @@ struct ClipboardSwitcherView: View {
             cardStrip
         }
         .frame(width: 980, height: 368)
+        // 不描边：窗口自带系统投影交代边界（整个界面不用线条分区）
         .background(
             RoundedRectangle(cornerRadius: 18, style: .continuous)
                 .fill(Color.black.opacity(0.92)))
-        .overlay(
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .strokeBorder(Color.white.opacity(0.1), lineWidth: 0.5))
         .overlay { if controller.editorVisible { editorOverlay } }
     }
 
@@ -726,10 +724,9 @@ struct ClipboardSwitcherView: View {
             }
             .padding(20)
             .frame(width: 560)
+            // 编辑框叠在黑底切换器上：用亮一档的实色浮起来，不描边
             .background(RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(Color.black.opacity(0.96)))
-            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .strokeBorder(Color.white.opacity(0.12), lineWidth: 0.5))
+                .fill(Color(white: 0.14)))
         }
     }
 }
@@ -756,13 +753,10 @@ private struct ClipboardCard: View {
         }
         .padding(12)
         .frame(width: 200, height: 280)
+        // 选中靠强调色底色表示，不描边圈（整个界面不用线条分区）
         .background(
             RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(Color.white.opacity(selected ? 0.16 : 0.06)))
-        .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .strokeBorder(selected ? switcherAccent : Color.white.opacity(0.08),
-                              lineWidth: selected ? 2 : 0.5))
+                .fill(selected ? switcherAccent.opacity(0.32) : Color.white.opacity(0.06)))
         .scaleEffect(selected ? 1.0 : 0.97)
         .animation(.easeOut(duration: 0.15), value: selected)
     }
@@ -912,13 +906,10 @@ private struct SnippetCard: View {
         }
         .padding(12)
         .frame(width: 200, height: 280)
+        // 选中靠强调色底色表示，不描边圈（整个界面不用线条分区）
         .background(
             RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(Color.white.opacity(selected ? 0.16 : 0.06)))
-        .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .strokeBorder(selected ? switcherAccent : Color.white.opacity(0.08),
-                              lineWidth: selected ? 2 : 0.5))
+                .fill(selected ? switcherAccent.opacity(0.32) : Color.white.opacity(0.06)))
         .scaleEffect(selected ? 1.0 : 0.97)
         .animation(.easeOut(duration: 0.15), value: selected)
     }

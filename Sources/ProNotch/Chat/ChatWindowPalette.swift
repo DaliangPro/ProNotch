@@ -25,9 +25,4 @@ enum ChatWindowPalette {
     static var surface1: Color { Color(white: base + 0.055) }
     /// 用户气泡、悬停表面：再亮一档
     static var surface2: Color { Color(white: base + 0.085) }
-    /// 来源面板：比底略亮一点点，是「嵌在正文里的块」而不是浮层
-    static var surfaceInset: Color { Color(white: base + 0.03) }
-
-    static let border = Color.white.opacity(0.10)
-    static let divider = Color.white.opacity(0.07)
 }

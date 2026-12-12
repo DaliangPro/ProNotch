@@ -295,8 +295,8 @@ final class SettingsStore: ObservableObject {
     static let translateLangs = ["中文", "English", "日本語", "한국어", "Français", "Deutsch", "Español", "Русский"]
 
     // MARK: - Agent 数据源勾选
-    /// 监控哪些本机 Agent（每家一个总开关：额度 + 监控台 + 会话榜一体联动）。
-    /// 变更即持久化并广播：UsageStore / AgentSessionsStore 立刻按新勾选重扫，
+    /// 监控哪些本机 Agent（每家一个总开关：额度 + 光晕 + 会话榜一体联动）。
+    /// 变更即持久化并广播：UsageStore 立刻按新勾选重扫，
     /// 菜单栏额度栏标题同步增减
     @Published var enabledAgents: Set<AgentKind> {
         didSet {
@@ -402,6 +402,7 @@ final class SettingsStore: ObservableObject {
     @Published var glowCodexColorHex: String { didSet { persistGlow(glowCodexColorHex, PrefKey.glowCodexColorHex) } }
     @Published var glowKimiColorHex: String { didSet { persistGlow(glowKimiColorHex, PrefKey.glowKimiColorHex) } }
     @Published var glowGrokColorHex: String { didSet { persistGlow(glowGrokColorHex, PrefKey.glowGrokColorHex) } }
+    @Published var glowAntigravityColorHex: String { didSet { persistGlow(glowAntigravityColorHex, PrefKey.glowAntigravityColorHex) } }
 
     /// 光晕色按家取（GlowController 点亮时用）
     func glowColorHex(for kind: AgentKind) -> String {
@@ -410,6 +411,7 @@ final class SettingsStore: ObservableObject {
         case .codex: return glowCodexColorHex
         case .kimi: return glowKimiColorHex
         case .grok: return glowGrokColorHex
+        case .antigravity: return glowAntigravityColorHex
         }
     }
     /// 设置页取色器写回（与上面的读一一对应）
@@ -419,6 +421,7 @@ final class SettingsStore: ObservableObject {
         case .codex: glowCodexColorHex = hex
         case .kimi: glowKimiColorHex = hex
         case .grok: glowGrokColorHex = hex
+        case .antigravity: glowAntigravityColorHex = hex
         }
     }
     @Published var glowBreathPeriod: Double { didSet { persistGlow(glowBreathPeriod, PrefKey.glowBreathPeriod) } }
@@ -480,19 +483,34 @@ final class SettingsStore: ObservableObject {
         glowEnabled = UserDefaults.standard.bool(forKey: PrefKey.glowEnabled)
         // 完成提醒勾选：有存值用存值；首启迁移以「当前装了钩子的家」为准——
         // 总开关关着时钩子全被卸了、看不出用户勾过谁，按旧行为视为全勾
+        var alerts: Set<AgentKind>
         if let raw = UserDefaults.standard.stringArray(forKey: PrefKey.alertAgents) {
-            alertAgents = Set(raw.compactMap(AgentKind.init(rawValue:)))
+            alerts = Set(raw.compactMap(AgentKind.init(rawValue:)))
         } else {
             let installed = Set(AgentKind.allCases.filter { $0.supportsGlow && GlowHookInstaller.isInstalled($0) })
             let glowOn = UserDefaults.standard.bool(forKey: PrefKey.glowEnabled)
-            alertAgents = (glowOn && !installed.isEmpty) ? installed : Set(AgentKind.allCases.filter(\.supportsGlow))
+            alerts = (glowOn && !installed.isEmpty) ? installed : Set(AgentKind.allCases.filter(\.supportsGlow))
         }
+        // 升级新接入提醒的家（如 Antigravity）默认勾上提醒，与 enabledAgents 的增量补勾同一口径：
+        // 只补没见过的家，用户对老家的取消原样保留。known 无存值 = 接入 Antigravity 之前的版本
+        let alertKnown = UserDefaults.standard.stringArray(forKey: PrefKey.alertKnownKinds)
+            .map { Set($0.compactMap(AgentKind.init(rawValue:))) } ?? [.claude, .codex, .grok, .kimi]
+        let freshAlert = Set(AgentKind.allCases.filter(\.supportsGlow)).subtracting(alertKnown).subtracting(alerts)
+        if !freshAlert.isEmpty {
+            alerts.formUnion(freshAlert)
+            UserDefaults.standard.set(alerts.map(\.rawValue).sorted(), forKey: PrefKey.alertAgents)
+        }
+        UserDefaults.standard.set(AgentKind.allCases.filter(\.supportsGlow).map(\.rawValue).sorted(),
+                                  forKey: PrefKey.alertKnownKinds)
+        alertAgents = alerts
+        let needsHookSync = !freshAlert.isEmpty
         agentAlertStyle = UserDefaults.standard.string(forKey: PrefKey.agentAlertStyle)
             .flatMap(AgentAlertStyle.init(rawValue:)) ?? .glow
         glowClaudeColorHex = UserDefaults.standard.string(forKey: PrefKey.glowClaudeColorHex) ?? PrefDefault.glowClaudeColor
         glowCodexColorHex = UserDefaults.standard.string(forKey: PrefKey.glowCodexColorHex) ?? PrefDefault.glowCodexColor
         glowKimiColorHex = UserDefaults.standard.string(forKey: PrefKey.glowKimiColorHex) ?? PrefDefault.glowKimiColor
         glowGrokColorHex = UserDefaults.standard.string(forKey: PrefKey.glowGrokColorHex) ?? PrefDefault.glowGrokColor
+        glowAntigravityColorHex = UserDefaults.standard.string(forKey: PrefKey.glowAntigravityColorHex) ?? PrefDefault.glowAntigravityColor
         glowBreathPeriod = UserDefaults.standard.double(forKey: PrefKey.glowBreathPeriod)
         glowIntensity = UserDefaults.standard.double(forKey: PrefKey.glowIntensity)
         glowThickness = UserDefaults.standard.double(forKey: PrefKey.glowThickness)
@@ -551,6 +569,8 @@ final class SettingsStore: ObservableObject {
             if let d = try? JSONEncoder().encode(def) { UserDefaults.standard.set(d, forKey: PrefKey.clipboardShortcut) }
             UserDefaults.standard.set(true, forKey: PrefKey.clipboardShortcutInitialized)
         }
+        // 补勾了新家的提醒：init 里赋值不触发 didSet，得手动把钩子装上
+        if needsHookSync { syncAlertHooks() }
     }
 
     private func applyLaunchAtLogin() {

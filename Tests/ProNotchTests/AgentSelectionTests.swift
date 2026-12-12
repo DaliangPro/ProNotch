@@ -42,15 +42,12 @@ final class AgentSelectionTests: XCTestCase {
     // MARK: - 能力矩阵（界面按此诚实渲染：不支持的能力不显示、不假装）
 
     func test能力矩阵与产品口径一致() {
-        // 会话监控台：四家全支持（Grok 一度被判定无本地会话可扫，实为漏看 ~/.grok/sessions/）
-        for kind in AgentKind.allCases {
-            XCTAssertTrue(kind.supportsSessions, "\(kind) 应支持会话监控台")
-        }
-        // 额度：四家全支持（Kimi 走 CLI 内置 managed-usage 同款接口）
+        // 额度：全支持（Kimi 走 CLI 内置 managed-usage 同款接口，Antigravity 走 agy usage）
         for kind in AgentKind.allCases {
             XCTAssertTrue(kind.supportsQuota, "\(kind) 应支持额度查询")
         }
-        // 完成钩子：四家全有（Claude Stop / Codex notify / Grok hooks 目录 / Kimi config.toml）
+        // 完成钩子：全有（Claude Stop / Codex notify / Grok hooks 目录 / Kimi config.toml /
+        // Antigravity ~/.gemini/config/hooks.json）
         XCTAssertEqual(AgentKind.allCases.filter(\.supportsGlow), AgentKind.allCases)
     }
 
@@ -129,35 +126,34 @@ final class KimiQuotaParseTests: XCTestCase {
 final class NotchTabVisibilityTests: XCTestCase {
     typealias Tab = NotchViewModel.Tab
     /// 默认顺序，与 Tab.allCases 一致
-    private let fullOrder: [Tab] = [.launcher, .chat, .usage, .agent, .widgets]
+    private let fullOrder: [Tab] = [.launcher, .chat, .usage, .widgets]
 
     // MARK: - ① visibleTabs 过滤（各勾选组合；组件页此组恒开）
 
     func test全不勾时只剩常显三页() {
         XCTAssertEqual(NotchViewModel.visibleTabs(order: fullOrder, enabled: [], widgetsVisible: true),
                        [.launcher, .chat, .widgets],
-                       "usage 需能查额度的家、agent 需能看会话的家，空集都不满足")
+                       "usage 需能查额度的家，空集不满足")
     }
 
-    func test只勾Grok时五页全显() {
+    func test只勾Grok时四页全显() {
         XCTAssertEqual(NotchViewModel.visibleTabs(order: fullOrder, enabled: [.grok], widgetsVisible: true),
-                       fullOrder, "Grok 接入 ~/.grok/sessions 后额度、会话都支持，两页都显示")
+                       fullOrder, "Grok 支持额度，额度页显示")
     }
 
-    func test勾Claude时五页全显() {
+    func test勾Claude时四页全显() {
         XCTAssertEqual(NotchViewModel.visibleTabs(order: fullOrder, enabled: [.claude], widgetsVisible: true),
-                       fullOrder, "Claude 额度、会话都支持，两页都显示")
+                       fullOrder, "Claude 支持额度，额度页显示")
     }
 
-    func test勾Kimi时五页全显() {
+    func test勾Kimi时四页全显() {
         XCTAssertEqual(NotchViewModel.visibleTabs(order: fullOrder, enabled: [.kimi], widgetsVisible: true),
-                       fullOrder, "Kimi 额度、会话都支持")
+                       fullOrder, "Kimi 支持额度")
     }
 
     func test显隐只过滤不改相对顺序() {
-        // 四家能力齐平后，勾任意一家都不再产生隐藏页 → 用全不勾造隐藏，
-        // 且 agent(索引1)、usage(索引3) 双双夹在中间，比原先单页隐藏覆盖更强
-        let custom: [Tab] = [.widgets, .agent, .launcher, .usage, .chat]
+        // 四家能力齐平后，勾任意一家都不再产生隐藏页 → 用全不勾造隐藏，usage 夹在中间
+        let custom: [Tab] = [.widgets, .launcher, .usage, .chat]
         XCTAssertEqual(NotchViewModel.visibleTabs(order: custom, enabled: [], widgetsVisible: true),
                        [.widgets, .launcher, .chat],
                        "沿用 tabOrder 相对顺序，只把隐藏页就地抽走")
@@ -166,12 +162,12 @@ final class NotchTabVisibilityTests: XCTestCase {
     // MARK: - ② 拖拽稳定合并（隐藏页锚定原位不受拖动影响）
 
     func test稳定合并隐藏页夹中间不动() {
-        // full 里 usage、agent 隐藏，分别夹在索引 1、3
-        let full: [Tab] = [.launcher, .usage, .chat, .agent, .widgets]
+        // full 里 usage 隐藏，夹在索引 1
+        let full: [Tab] = [.launcher, .usage, .chat, .widgets]
         let newVisible: [Tab] = [.widgets, .launcher, .chat]   // 把 widgets 拖到最前
         XCTAssertEqual(NotchViewModel.mergeVisibleOrder(full: full, visible: newVisible),
-                       [.widgets, .usage, .launcher, .agent, .chat],
-                       "可见页按新序流入可见槽位，隐藏 usage/agent 原索引不动")
+                       [.widgets, .usage, .launcher, .chat],
+                       "可见页按新序流入可见槽位，隐藏 usage 原索引不动")
     }
 
     func test稳定合并跨隐藏页拖到末尾() {
@@ -185,7 +181,7 @@ final class NotchTabVisibilityTests: XCTestCase {
     }
 
     func test稳定合并无隐藏页等价于纯重排() {
-        let newVisible: [Tab] = [.chat, .launcher, .usage, .agent, .widgets]
+        let newVisible: [Tab] = [.chat, .launcher, .usage, .widgets]
         XCTAssertEqual(NotchViewModel.mergeVisibleOrder(full: fullOrder, visible: newVisible),
                        newVisible, "没有隐藏页时结果就是可见序本身")
     }
@@ -198,14 +194,14 @@ final class NotchTabVisibilityTests: XCTestCase {
     }
 
     func test当前页被隐时落到第一个可见页() {
-        XCTAssertEqual(NotchViewModel.resolvedActive(.agent, order: fullOrder, enabled: [], widgetsVisible: true),
-                       .launcher, "Agent 页被隐，落到第一个可见页 launcher")
+        XCTAssertEqual(NotchViewModel.resolvedActive(.usage, order: fullOrder, enabled: [], widgetsVisible: true),
+                       .launcher, "额度页被隐，落到第一个可见页 launcher")
     }
 
     func test当前页与首位同时被隐仍落可见首页() {
-        let order: [Tab] = [.usage, .agent, .launcher, .chat, .widgets]
-        XCTAssertEqual(NotchViewModel.resolvedActive(.agent, order: order, enabled: [], widgetsVisible: true),
-                       .launcher, "order 首位 usage 也被隐，兜到第一个真正可见的 launcher")
+        let order: [Tab] = [.widgets, .usage, .launcher, .chat]
+        XCTAssertEqual(NotchViewModel.resolvedActive(.usage, order: order, enabled: [], widgetsVisible: false),
+                       .launcher, "order 首位 widgets 也被隐，兜到第一个真正可见的 launcher")
     }
 
     // MARK: - ④ 组件页显隐（内存/天气内部开关任一开才显示）
@@ -213,7 +209,7 @@ final class NotchTabVisibilityTests: XCTestCase {
     func test组件页两卡全关时隐藏() {
         // widgetsVisible=false 模拟内存、天气内部开关都关：组件页从可见列表消失
         XCTAssertEqual(NotchViewModel.visibleTabs(order: fullOrder, enabled: [.claude], widgetsVisible: false),
-                       [.launcher, .chat, .usage, .agent],
+                       [.launcher, .chat, .usage],
                        "两张卡都关掉，组件页无内容可展示，跟随隐藏")
     }
 

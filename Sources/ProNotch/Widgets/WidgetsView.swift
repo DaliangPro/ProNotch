@@ -5,7 +5,7 @@ extension MemorySnapshot {
     var loadColor: Color {
         if usedPercent >= 85 { return Color(hex: "#FF453A") }
         if usedPercent >= 60 { return Color(hex: "#FF9F0A") }
-        return .cyan
+        return DS.accent
     }
 }
 
@@ -104,33 +104,33 @@ struct WidgetsView: View {
     }
 }
 
-/// 卡片统一底盘（额度页 QuotaCard 同款）
+/// 卡片统一底盘（额度页 QuotaCard 同款）。只靠底色与黑底拉开边界，不描边——
+/// 大梁老师 2026-12-12 定：整个界面不用线条分区，只用颜色或阴影
 private struct WidgetCardChrome: ViewModifier {
     func body(content: Content) -> some View {
         content
-            .padding(12)
+            .padding(16)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.white.opacity(0.06)))
-            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.white.opacity(0.08), lineWidth: 0.5))
+            .background(RoundedRectangle(cornerRadius: DS.radiusCard, style: .continuous).fill(DS.card))
     }
 }
 
-/// 卡内分隔线
+/// 卡内上下两行之间的间隔：原是一道细线，按「不用线条分区」改为纯留白
 private struct CardRule: View {
     var body: some View {
-        Rectangle().fill(Color.white.opacity(0.08)).frame(height: 0.5)
+        Color.clear.frame(height: 8)
     }
 }
 
-/// 卡内左右两栏之间的竖分隔线
+/// 卡内左右两栏之间的间隔：原是一道竖线，改为纯留白（两栏各自的对齐已足够分开）
 private struct CardColumnRule: View {
     var body: some View {
-        Rectangle().fill(Color.white.opacity(0.08)).frame(width: 0.5)
+        Color.clear.frame(width: 8)
     }
 }
 
 /// 卡内元素错峰出场（大梁老师：天气卡不能一整块出来）：
-/// 上浮 7pt + 淡入，按 delay 排队——与启动台波浪/Agent 页发牌同一节奏语言
+/// 上浮 7pt + 淡入，按 delay 排队——与启动台波浪同一节奏语言
 private extension View {
     func entranceBit(_ played: Bool, delay: Double) -> some View {
         opacity(played ? 1 : 0)
@@ -151,13 +151,13 @@ private struct MemoryCard: View {
         VStack(alignment: .leading, spacing: 9) {
             HStack(spacing: 6) {
                 Image(systemName: "memorychip")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundColor(.white.opacity(0.85))
-                Text("内存").font(.system(size: 13, weight: .semibold)).foregroundColor(.white)
+                    .font(.system(size: 12))
+                    .foregroundColor(DS.ink2)
+                Text("内存").font(DS.title).foregroundColor(DS.ink1)
                 Spacer()
                 if let s = snapshot {
                     Text("共 \(MemorySnapshot.gb(s.total))")
-                        .font(.system(size: 10.5)).foregroundColor(.white.opacity(0.4))
+                        .font(DS.secondary).foregroundColor(DS.ink3)
                 }
             }
             if let s = snapshot {
@@ -188,17 +188,17 @@ private struct MemoryCard: View {
                                     } else {
                                         Image(systemName: "gearshape.fill")
                                             .font(.system(size: 11))
-                                            .foregroundColor(.white.opacity(0.35))
+                                            .foregroundColor(DS.ink4)
                                             .frame(width: 16, height: 16)
                                     }
                                     Text(proc.name)
                                         .font(.system(size: 11))
-                                        .foregroundColor(.white.opacity(0.85))
+                                        .foregroundColor(DS.ink1)
                                         .lineLimit(1).truncationMode(.tail)
                                     Spacer()
                                     Text(MemorySnapshot.mem(proc.footprint))
-                                        .font(.system(size: 11, weight: .semibold, design: .rounded))
-                                        .foregroundColor(.white.opacity(0.7))
+                                        .font(DS.secondary.monospacedDigit())
+                                        .foregroundColor(DS.ink2)
                                 }
                             }
                         }
@@ -217,11 +217,11 @@ private struct MemoryCard: View {
 
     private func detailRow(_ label: String, _ bytes: UInt64) -> some View {
         HStack {
-            Text(label).font(.system(size: 11)).foregroundColor(.white.opacity(0.6))
+            Text(label).font(.system(size: 11)).foregroundColor(DS.ink2)
             Spacer()
             Text(MemorySnapshot.gb(bytes))
-                .font(.system(size: 11, weight: .semibold, design: .rounded))
-                .foregroundColor(.white.opacity(0.85))
+                .font(DS.secondary.monospacedDigit())
+                .foregroundColor(DS.ink1)
         }
     }
 }
@@ -239,16 +239,16 @@ private struct UsageHeadline: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline) {
                 Text(label)
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundColor(.white.opacity(0.6))
+                    .font(DS.secondary)
+                    .foregroundColor(DS.ink2)
                 Spacer()
                 Text("\(Int(percent.rounded()))%")
-                    .font(.system(size: 24, weight: .bold, design: .rounded))
+                    .font(DS.numeral)
                     .foregroundColor(color)
             }
             GeometryReader { geo in
                 ZStack(alignment: .leading) {
-                    Capsule().fill(Color.white.opacity(0.1))
+                    Capsule().fill(DS.raised)
                     if secondaryPercent > 0 {
                         Capsule().fill(color.opacity(0.35))
                             .frame(width: max(3, geo.size.width
@@ -265,7 +265,7 @@ private struct UsageHeadline: View {
                                    value: entrancePlayed)
                 }
             }
-            .frame(height: 6)
+            .frame(height: 4)
         }
     }
 }
@@ -275,7 +275,7 @@ extension VolumeUsage {
     var loadColor: Color {
         if usedPercent >= 90 { return Color(hex: "#FF453A") }
         if usedPercent >= 80 { return Color(hex: "#FF9F0A") }
-        return .cyan
+        return DS.accent
     }
 }
 
@@ -290,17 +290,17 @@ private struct DiskCard: View {
         VStack(alignment: .leading, spacing: 9) {
             HStack(spacing: 6) {
                 Image(systemName: "internaldrive")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundColor(.white.opacity(0.85))
-                Text("磁盘").font(.system(size: 13, weight: .semibold)).foregroundColor(.white)
+                    .font(.system(size: 12))
+                    .foregroundColor(DS.ink2)
+                Text("磁盘").font(DS.title).foregroundColor(DS.ink1)
                 if let r = root {
-                    Text(r.name).font(.system(size: 10.5)).foregroundColor(.white.opacity(0.4))
+                    Text(r.name).font(DS.secondary).foregroundColor(DS.ink3)
                         .lineLimit(1)
                 }
                 Spacer()
                 if let r = root {
                     Text("共 \(VolumeUsage.size(r.total))")
-                        .font(.system(size: 10.5)).foregroundColor(.white.opacity(0.4))
+                        .font(DS.secondary).foregroundColor(DS.ink3)
                 }
             }
             if let r = root {
@@ -356,13 +356,13 @@ private struct DiskCard: View {
     private func metric(_ label: String, _ bytes: Int64, dot: Color) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(VolumeUsage.size(bytes))
-                .font(.system(size: 13, weight: .semibold, design: .rounded))
-                .foregroundColor(.white.opacity(0.85))
+                .font(.system(size: 13).monospacedDigit())
+                .foregroundColor(DS.ink1)
             HStack(spacing: 5) {
                 Circle().fill(dot).frame(width: 6, height: 6)
                 Text(label)
-                    .font(.system(size: 10))
-                    .foregroundColor(.white.opacity(0.45))
+                    .font(DS.caption)
+                    .foregroundColor(DS.ink3)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -370,11 +370,11 @@ private struct DiskCard: View {
 
     private func detailRow(_ label: String, _ bytes: Int64) -> some View {
         HStack {
-            Text(label).font(.system(size: 11)).foregroundColor(.white.opacity(0.6))
+            Text(label).font(.system(size: 11)).foregroundColor(DS.ink2)
             Spacer()
             Text(VolumeUsage.size(bytes))
-                .font(.system(size: 11, weight: .semibold, design: .rounded))
-                .foregroundColor(.white.opacity(0.85))
+                .font(DS.secondary.monospacedDigit())
+                .foregroundColor(DS.ink1)
         }
     }
 
@@ -385,16 +385,16 @@ private struct DiskCard: View {
                 Image(nsImage: v.icon).resizable().frame(width: 16, height: 16)
                 Text(v.name)
                     .font(.system(size: 11))
-                    .foregroundColor(.white.opacity(0.85))
+                    .foregroundColor(DS.ink1)
                     .lineLimit(1).truncationMode(.tail)
                 Spacer()
                 Text("\(VolumeUsage.size(v.available)) 可用")
-                    .font(.system(size: 11, weight: .semibold, design: .rounded))
-                    .foregroundColor(.white.opacity(0.7))
+                    .font(DS.secondary.monospacedDigit())
+                    .foregroundColor(DS.ink2)
             }
             GeometryReader { geo in
                 ZStack(alignment: .leading) {
-                    Capsule().fill(Color.white.opacity(0.1))
+                    Capsule().fill(DS.raised)
                     Capsule().fill(v.loadColor)
                         .frame(width: max(2, geo.size.width * min(1, v.usedPercent / 100)))
                 }
@@ -425,13 +425,13 @@ private struct WeatherCard: View {
         VStack(alignment: .leading, spacing: 9) {
             HStack(spacing: 6) {
                 Image(systemName: "location.fill")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundColor(.white.opacity(0.85))
+                    .font(.system(size: 11))
+                    .foregroundColor(DS.ink2)
                 Text(now?.city.isEmpty == false ? now!.city : "天气")
-                    .font(.system(size: 13, weight: .semibold)).foregroundColor(.white)
+                    .font(DS.title).foregroundColor(DS.ink1)
                 Spacer()
                 if let w = now {
-                    Text(w.text).font(.system(size: 10.5)).foregroundColor(.white.opacity(0.4))
+                    Text(w.text).font(DS.secondary).foregroundColor(DS.ink3)
                 }
             }
             if let w = now {
@@ -443,22 +443,22 @@ private struct WeatherCard: View {
                         HStack(alignment: .center, spacing: 10) {
                             Image(systemName: w.symbol)
                                 .symbolRenderingMode(.multicolor)
-                                .font(.system(size: 26))
+                                .font(.system(size: 22))
                             Text("\(Int(w.temperature.rounded()))°")
-                                .font(.system(size: 28, weight: .bold, design: .rounded))
-                                .foregroundColor(.white)
+                                .font(DS.numeral)
+                                .foregroundColor(DS.ink1)
                             Spacer()
                             VStack(alignment: .trailing, spacing: 4) {
                                 Text("体感 \(Int(w.apparent.rounded()))°")
-                                    .font(.system(size: 11, weight: .medium))
-                                    .foregroundColor(.white.opacity(0.6))
+                                    .font(DS.secondary)
+                                    .foregroundColor(DS.ink2)
                                 HStack(spacing: 3) {
                                     Image(systemName: "drop.fill")
                                         .font(.system(size: 9))
                                         .foregroundColor(.cyan.opacity(0.7))
                                     Text("\(w.precipProb)%")
-                                        .font(.system(size: 11, weight: .medium))
-                                        .foregroundColor(.white.opacity(0.6))
+                                        .font(DS.secondary)
+                                        .foregroundColor(DS.ink2)
                                 }
                             }
                         }
@@ -471,14 +471,14 @@ private struct WeatherCard: View {
                                 ForEach(Array(upcoming(w.hourly).enumerated()), id: \.element.id) { i, h in
                                     VStack(spacing: 3) {
                                         Text(h.hourLabel)
-                                            .font(.system(size: 9))
-                                            .foregroundColor(.white.opacity(0.45))
+                                            .font(DS.caption)
+                                            .foregroundColor(DS.ink3)
                                         Image(systemName: h.symbol)
                                             .symbolRenderingMode(.multicolor)
                                             .font(.system(size: 13))
                                         Text("\(Int(h.temp.rounded()))°")
-                                            .font(.system(size: 10.5, weight: .semibold, design: .rounded))
-                                            .foregroundColor(.white.opacity(0.85))
+                                            .font(DS.secondary.monospacedDigit())
+                                            .foregroundColor(DS.ink1)
                                     }
                                     .containerRelativeFrame(.horizontal, count: 6, spacing: 0)
                                     // 波浪只推头 6 列：后面的列出场时还在屏幕外，
@@ -491,9 +491,9 @@ private struct WeatherCard: View {
                         .scrollTargetBehavior(.viewAligned)
                         // 高度必须钉死：横向 ScrollView 在纵向是贪心的，不给高度它会把
                         // 剩下的空间全吃掉，5 天预报直接被挤出卡片（离屏渲染实测）。
-                        // 46 是这一列的自然高度（9pt 时刻 + 3 + 13pt 图标 + 3 + 10.5pt 温度），
+                        // 48 是这一列的自然高度（10pt 时刻 + 3 + 13pt 图标 + 3 + 11pt 温度），
                         // 卡里字号都是写死的，不随系统字号变，量准了就不会裁
-                        .frame(height: 46)
+                        .frame(height: 48)
                         Spacer(minLength: 0)
                         // 底行四指标：湿度 / 风速 / 日出 / 日落
                         let metrics = [("湿度", "\(w.humidity)%"),
@@ -513,10 +513,10 @@ private struct WeatherCard: View {
                     // 行高封顶 36 防天数少时拉太开
                     VStack(spacing: 0) {
                         ForEach(Array(w.days.enumerated()), id: \.element.id) { i, d in
-                            HStack(spacing: 8) {
+                            HStack(spacing: 6) {
                                 Text(d.dayLabel)
                                     .font(.system(size: 12))
-                                    .foregroundColor(.white.opacity(0.75))
+                                    .foregroundColor(DS.ink1)
                                     .frame(width: 36, alignment: .leading)
                                 Image(systemName: d.symbol)
                                     .symbolRenderingMode(.multicolor)
@@ -527,13 +527,15 @@ private struct WeatherCard: View {
                                         .font(.system(size: 8))
                                         .foregroundColor(.cyan.opacity(0.55))
                                     Text("\(d.precipProb)%")
-                                        .font(.system(size: 10))
-                                        .foregroundColor(.white.opacity(0.45))
+                                        .font(DS.caption)
+                                        .foregroundColor(DS.ink3)
                                 }
                                 Spacer()
                                 Text("\(Int(d.tMin.rounded()))° ~ \(Int(d.tMax.rounded()))°")
-                                    .font(.system(size: 12, weight: .semibold, design: .rounded))
-                                    .foregroundColor(.white.opacity(0.85))
+                                    .font(DS.body.monospacedDigit())
+                                    .foregroundColor(DS.ink1)
+                                    .lineLimit(1)
+                                    .fixedSize()
                             }
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                             .frame(maxHeight: 36)   // 行高封顶：舒展但别拉满
@@ -544,7 +546,7 @@ private struct WeatherCard: View {
                 }
             } else if let err = error {
                 Spacer()
-                Text(err).font(.system(size: 11.5)).foregroundColor(.white.opacity(0.45))
+                Text(err).font(DS.secondary).foregroundColor(DS.ink3)
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .center)
@@ -562,11 +564,11 @@ private struct WeatherCard: View {
     private func bottomMetric(_ label: String, _ value: String) -> some View {
         VStack(spacing: 3) {
             Text(value)
-                .font(.system(size: 11, weight: .semibold, design: .rounded))
-                .foregroundColor(.white.opacity(0.85))
+                .font(DS.secondary.monospacedDigit())
+                .foregroundColor(DS.ink1)
             Text(label)
-                .font(.system(size: 9))
-                .foregroundColor(.white.opacity(0.45))
+                .font(DS.caption)
+                .foregroundColor(DS.ink3)
         }
         .frame(maxWidth: .infinity)
     }
@@ -587,16 +589,16 @@ private struct WorldClockCard: View {
         VStack(alignment: .leading, spacing: 9) {
             HStack(spacing: 6) {
                 Image(systemName: "globe")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundColor(.white.opacity(0.85))
+                    .font(.system(size: 11))
+                    .foregroundColor(DS.ink2)
                 Text("世界时钟")
-                    .font(.system(size: 13, weight: .semibold)).foregroundColor(.white)
+                    .font(DS.title).foregroundColor(DS.ink1)
                 Spacer()
             }
             if zones.isEmpty {
                 Spacer()
                 Text("在设置 → 刘海 → 世界时钟城市里添加")
-                    .font(.system(size: 11.5)).foregroundColor(.white.opacity(0.45))
+                    .font(DS.secondary).foregroundColor(DS.ink3)
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .center)
@@ -643,24 +645,24 @@ private struct WorldClockCard: View {
             VStack(alignment: .leading, spacing: 1) {
                 Text(zone.title)
                     .font(.system(size: 12))
-                    .foregroundColor(.white.opacity(0.75))
+                    .foregroundColor(DS.ink1)
                     .lineLimit(1)
                 // 那边的日期（大梁老师 2026-09-22 要的）：跨时区约时间先看日期再看钟点
                 Text(ClockFormatter.dateText(for: now, zone: tz))
-                    .font(.system(size: 9.5))
-                    .foregroundColor(.white.opacity(0.4))
+                    .font(DS.caption)
+                    .foregroundColor(DS.ink3)
                     .lineLimit(1)
             }
             Spacer(minLength: 6)
             // 与本地的日期差：跨时区常差一天，不标出来最容易约错时间
             if let delta = Self.dayDeltaText(now, tz) {
                 Text(delta)
-                    .font(.system(size: 9.5))
-                    .foregroundColor(.white.opacity(0.4))
+                    .font(DS.caption)
+                    .foregroundColor(DS.ink3)
             }
             Text(ClockFormatter.text(for: now, zone: tz))
-                .font(.system(size: 15, weight: .semibold, design: .rounded).monospacedDigit())
-                .foregroundColor(.white.opacity(0.92))
+                .font(.system(size: 15).monospacedDigit())
+                .foregroundColor(DS.ink1)
         }
         .frame(maxWidth: .infinity)
         .frame(height: 34)

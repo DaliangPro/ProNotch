@@ -1,13 +1,13 @@
 import SwiftUI
 
-/// 本机 AI Agent 数据源的统一描述：额度页 / 菜单栏额度栏 / Agent 监控台 / 光晕提醒共用这一份定义。
+/// 本机 AI Agent 数据源的统一描述：额度页 / 菜单栏额度栏 / 光晕提醒共用这一份定义。
 /// 每家一个总开关（大梁老师定）：勾选即「这家的一切」——能力范围内的额度查询、transcript 扫描、
-/// 监控台会话、会话榜一体联动；不勾选则完全不读它的任何文件、不发它的任何请求。
+/// 会话榜一体联动；不勾选则完全不读它的任何文件、不发它的任何请求。
 ///
-/// 各家能力不同（supportsQuota / supportsSessions / supportsGlow），界面按能力诚实渲染：
+/// 各家能力不同（supportsQuota / supportsGlow），界面按能力诚实渲染：
 /// 不支持的能力不显示、不假装。零能力的「仅发现」工具见 `DiscoveredTool`，不进本枚举。
 enum AgentKind: String, CaseIterable, Identifiable, Codable {
-    case claude, codex, grok, kimi
+    case claude, codex, grok, kimi, antigravity
     var id: String { rawValue }
 
     var displayName: String {
@@ -16,6 +16,7 @@ enum AgentKind: String, CaseIterable, Identifiable, Codable {
         case .codex: return "Codex"
         case .grok: return "Grok"
         case .kimi: return "Kimi Code"
+        case .antigravity: return "Antigravity"
         }
     }
 
@@ -25,6 +26,7 @@ enum AgentKind: String, CaseIterable, Identifiable, Codable {
         case .codex: return "Codex"
         case .grok: return "Grok"
         case .kimi: return "Kimi"
+        case .antigravity: return "Antigravity"
         }
     }
 
@@ -35,6 +37,7 @@ enum AgentKind: String, CaseIterable, Identifiable, Codable {
         case .codex: return BrandIconPaths.openai
         case .grok: return BrandIconPaths.grok
         case .kimi: return BrandIconPaths.kimi
+        case .antigravity: return BrandIconPaths.antigravity
         }
     }
 
@@ -45,6 +48,7 @@ enum AgentKind: String, CaseIterable, Identifiable, Codable {
         case .codex: return .cyan
         case .grok: return Color(hex: "#8E8E93")
         case .kimi: return Color(hex: "#EDEDED")    // 月之暗面黑白极简，深色 UI 取白
+        case .antigravity: return Color(hex: "#4285F4")   // Google 蓝
         }
     }
 
@@ -56,6 +60,7 @@ enum AgentKind: String, CaseIterable, Identifiable, Codable {
         case .codex: return home.appendingPathComponent(".codex")
         case .grok: return home.appendingPathComponent(".grok")
         case .kimi: return home.appendingPathComponent(".kimi-code")
+        case .antigravity: return home.appendingPathComponent(".gemini/antigravity")
         }
     }
 
@@ -64,6 +69,9 @@ enum AgentKind: String, CaseIterable, Identifiable, Codable {
     var installMarkers: [URL] {
         switch self {
         case .kimi: return [homeDir, KimiQuotaLoader.clientDataDir]
+        // Antigravity 桌面版 / IDE / agy CLI 各有一份数据目录，装哪个都算
+        case .antigravity: return [homeDir, AntigravityQuotaLoader.cliDataDir,
+                                   URL(fileURLWithPath: "/Applications/Antigravity.app")]
         default: return [homeDir]
         }
     }
@@ -75,19 +83,16 @@ enum AgentKind: String, CaseIterable, Identifiable, Codable {
         case .codex: return homeDir.appendingPathComponent("sessions")
         case .grok: return homeDir.appendingPathComponent("logs")
         case .kimi: return homeDir.appendingPathComponent("sessions")
+        case .antigravity: return homeDir.appendingPathComponent("conversations")
         }
     }
 
-    /// 是否有额度可查（四家全支持；Kimi 客户端或 CLI 任一登录即可，走 managed-usage 同款接口，见 KimiQuotaLoader）
+    /// 是否有额度可查（全支持；Antigravity 走 agy CLI 的 usage 命令，见 AntigravityQuotaLoader；Kimi 客户端或 CLI 任一登录即可，走 managed-usage 同款接口，见 KimiQuotaLoader）
     var supportsQuota: Bool { true }
 
-    /// 是否支持会话监控台——四家全支持。
-    /// Grok 一度被判定「无本地会话文件可扫」，那是漏看：只查了 ~/.grok/logs 没进 sessions/，
-    /// 实际每个会话一个目录（summary.json + chat_history.jsonl），结构比 Claude 的 jsonl 还规整
-    var supportsSessions: Bool { true }
-
-    /// 是否支持光晕完成提醒——四家全有完成钩子可装：Claude Stop 钩子 / Codex notify /
-    /// Kimi config.toml [[hooks]] Stop 事件 / Grok hooks 目录独立 JSON（Stop 事件）
+    /// 是否支持光晕完成提醒——各家都有完成钩子可装：Claude Stop 钩子 / Codex notify /
+    /// Kimi config.toml [[hooks]] Stop 事件 / Grok hooks 目录独立 JSON（Stop 事件）/
+    /// Antigravity ~/.gemini/config/hooks.json 命名钩子组（Stop 事件）
     var supportsGlow: Bool { true }
 
     /// 对应桌面 App 的 bundle id（光晕「切到前台就熄灭」兜底识别用）；
@@ -96,6 +101,7 @@ enum AgentKind: String, CaseIterable, Identifiable, Codable {
         switch self {
         case .claude: return "com.anthropic.claudefordesktop"
         case .codex: return "com.openai.codex"
+        case .antigravity: return "com.google.antigravity"
         default: return nil
         }
     }
@@ -157,7 +163,7 @@ enum AgentProbe {
 
 // MARK: - 仅发现层：认识但暂无监控能力的本机 AI 工具
 
-/// 检测到但当前零能力（无额度、无监控台、无光晕）的工具——设置页只列出「已发现」，
+/// 检测到但当前零能力（无额度、无光晕）的工具——设置页只列出「已发现」，
 /// 不给开关、不假装能监控；某家能力打通后升进 `AgentKind`
 struct DiscoveredTool: Identifiable {
     let name: String

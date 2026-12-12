@@ -11,16 +11,20 @@ struct GlowHookPaths: Sendable {
     var kimiConfig: String
     var codexDir: String
     var grokHome: String
+    /// Antigravity 的共享配置目录（~/.gemini/config）：桌面版、IDE、agy CLI 共读其中的 hooks.json
+    var geminiConfigDir: String
 
     var codexConfig: String { codexDir + "/config.toml" }
     var codexHooks: String { codexDir + "/hooks.json" }
     var grokHooksDir: String { grokHome + "/hooks" }
     var grokHookFile: String { grokHooksDir + "/pronotch.json" }
+    var antigravityHooks: String { geminiConfigDir + "/hooks.json" }
 
     var claudeScript: String { scriptDir + "/claude-notify.sh" }
     var kimiScript: String { scriptDir + "/kimi-notify.sh" }
     var grokScript: String { scriptDir + "/grok-notify.sh" }
     var codexScript: String { scriptDir + "/codex-notify.sh" }
+    var antigravityScript: String { scriptDir + "/antigravity-notify.sh" }
 
     /// 「开始工作」信号脚本，四家共用一个，来源由注册时的 $1 传入。
     ///
@@ -41,7 +45,8 @@ struct GlowHookPaths: Sendable {
             claudeSettings: home + "/.claude/settings.json",
             kimiConfig: home + "/.kimi-code/config.toml",
             codexDir: home + "/.codex",
-            grokHome: home + "/.grok")
+            grokHome: home + "/.grok",
+            geminiConfigDir: home + "/.gemini/config")
     }
 
     /// 把所有路径挪到指定根目录下（测试用）
@@ -51,6 +56,7 @@ struct GlowHookPaths: Sendable {
             claudeSettings: root + "/.claude/settings.json",
             kimiConfig: root + "/.kimi-code/config.toml",
             codexDir: root + "/.codex",
-            grokHome: root + "/.grok")
+            grokHome: root + "/.grok",
+            geminiConfigDir: root + "/.gemini/config")
     }
 }

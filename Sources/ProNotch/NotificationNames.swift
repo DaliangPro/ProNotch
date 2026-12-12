@@ -29,7 +29,7 @@ extension Notification.Name {
 
     // MARK: - Agent 与额度
 
-    /// Agent 接入勾选变更 → 额度、监控台、光晕的扫描范围随之变
+    /// Agent 接入勾选变更 → 额度、光晕的扫描范围随之变
     static let proNotchAgentSelectionChanged = Notification.Name("ProNotchAgentSelectionChanged")
     /// 每家 Agent 的「菜单栏显示」勾选变更 → 只影响额度栏标题渲染
     static let proNotchMenuBarAgentsChanged = Notification.Name("ProNotchMenuBarAgentsChanged")

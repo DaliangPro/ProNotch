@@ -8,14 +8,13 @@ import SwiftUI
 @MainActor
 final class NotchViewModel: ObservableObject {
     enum Tab: String, CaseIterable {
-        case launcher, chat, usage, agent, widgets
+        case launcher, chat, usage, widgets
 
         var title: String {
             switch self {
             case .launcher: return "启动台"
             case .chat: return "闪问"
             case .usage: return "额度"
-            case .agent: return "Agent"
             // 与设置侧栏同名（大梁老师定）：同一处功能在两处叫法要一致。
             // 只是悬停气泡的文案，标签本身是纯图标（见 `TabButton`），不影响布局
             case .widgets: return "功能组件"
@@ -29,13 +28,13 @@ final class NotchViewModel: ObservableObject {
             case .launcher: return "square.grid.2x2"
             case .chat: return "bolt"
             case .usage: return "gauge.with.needle"
-            case .agent: return "apple.terminal"
             case .widgets: return "square.grid.2x2"   // 四宫格（大梁老师从候选 A 选定）
             }
         }
 
         /// 历次中文 rawValue 的兼容映射，老用户已保存的拖动顺序不丢
-        /// （剪切板页已下线，只保留快捷键触发；老用户存的 clipboard 顺序项会被自动过滤）
+        /// （剪切板页已下线，只保留快捷键触发；Agent 会话页 2026-12-11 下线。
+        /// 老用户存的 clipboard / agent 顺序项认不出，会被自动过滤）
         static let legacyNames: [String: Tab] = [
             "启动台": .launcher, "AI 对话": .chat,
         ]
@@ -43,15 +42,6 @@ final class NotchViewModel: ObservableObject {
 
     @Published private(set) var isExpanded = false
     @Published var activeTab: Tab = .launcher
-
-    /// 用户显式锁定：锁上后鼠标离开也不自动收起（面板边缘的锁按钮控制）。
-    /// 收起时（collapse）自动复位——锁只对「当前这次展开」有效
-    @Published var isPinned = false {
-        didSet {
-            // 锁上瞬间取消可能已排程的收起，避免刚锁又被收走
-            if isPinned { pendingCollapse?.cancel(); pendingCollapse = nil }
-        }
-    }
 
     /// 标签顺序（可拖动调整并持久化）；排第一的是每次启动的默认页
     @Published var tabOrder: [Tab] {
@@ -64,7 +54,7 @@ final class NotchViewModel: ObservableObject {
     /// 唯一用途是推导 visibleTabs——不额外持久化
     @Published private var enabledAgentsSnapshot: Set<AgentKind> = AgentKind.enabledSet()
     /// 组件页是否有可见卡片的快照（内存/天气内部开关任一开）；由 ProNotchWidgetVisibilityChanged 驱动刷新，
-    /// 两卡全关 → 组件页跟随隐藏（与额度/Agent 页同一显隐哲学）
+    /// 卡片全关 → 组件页跟随隐藏（与额度页同一显隐哲学）
     @Published private var widgetsVisibleSnapshot: Bool = SettingsStore.anyWidgetVisible()
 
     /// 当前应显示的页签（面板跟随内容自动显隐）：顺序沿用 tabOrder，隐藏项就地跳过（不改持久化顺序）
@@ -74,9 +64,8 @@ final class NotchViewModel: ObservableObject {
     }
 
     /// 页签可见性纯函数（可单测）：launcher/chat 常显；组件页要求内存/天气内部开关任一开；
-    /// 额度页要求勾选集里有能查额度的家，Agent 页要求有能看本地会话的家。
-    /// 当前四家额度与会话都支持 → 勾任意一家两页都在，全不勾才隐；能力判断保留，
-    /// 是为将来接入只有部分能力的家（不写死成「勾了就显」）
+    /// 额度页要求勾选集里有能查额度的家。当前四家都支持 → 勾任意一家就在，全不勾才隐；
+    /// 能力判断保留，是为将来接入只有部分能力的家（不写死成「勾了就显」）
     nonisolated static func visibleTabs(order: [Tab], enabled: Set<AgentKind>,
                                         widgetsVisible: Bool) -> [Tab] {
         order.filter { tab in
@@ -84,7 +73,6 @@ final class NotchViewModel: ObservableObject {
             case .launcher, .chat: return true
             case .widgets: return widgetsVisible
             case .usage: return enabled.contains { $0.supportsQuota }
-            case .agent: return enabled.contains { $0.supportsSessions }
             }
         }
     }
@@ -466,7 +454,7 @@ final class NotchViewModel: ObservableObject {
                 pendingCollapse = nil
                 // 鼠标真实进入面板，解除调试固定，交还自动收起控制权
                 debugPinned = false
-            } else if !debugPinned, !isPinned, !keyboardHold, pendingCollapse == nil {
+            } else if !debugPinned, !keyboardHold, pendingCollapse == nil {
                 scheduleCollapse()
             }
         } else {
@@ -641,7 +629,6 @@ final class NotchViewModel: ObservableObject {
         guard isExpanded else { return }
         AppLog.window.info("收起")
         debugPinned = false
-        isPinned = false   // 收起即解锁：下次展开回到默认「自动收起」
         keyboardHold = false
         pendingCollapse?.cancel()
         pendingCollapse = nil

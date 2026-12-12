@@ -59,13 +59,16 @@ struct SettingsView: View {
             ForEach(SettingsSection.allCases) { sec in
                 let on = selected == sec
                 Button { selected = sec } label: {
-                    HStack {
+                    HStack(spacing: 8) {
+                        Image(systemName: sec.icon).font(.system(size: 13))
+                            .foregroundColor(on ? SettingsTheme.text : SettingsTheme.textMuted)
+                            .frame(width: 18)
                         Text(sec.rawValue).font(.system(size: 13)).lineLimit(1)
                         Spacer()
                     }
                     .foregroundColor(on ? SettingsTheme.text : SettingsTheme.textSecondary)
                     .padding(.horizontal, 10).padding(.vertical, 7)
-                    .background(RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .background(RoundedRectangle(cornerRadius: 8, style: .continuous)
                         .fill(on ? SettingsTheme.sidebarSelected : Color.clear))
                     .contentShape(Rectangle())
                 }

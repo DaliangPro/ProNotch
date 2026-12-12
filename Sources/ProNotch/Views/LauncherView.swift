@@ -1,62 +1,68 @@
 import SwiftUI
 
-/// 顶行搜索框：与启动台网格共用 LauncherStore.searchText
+/// 启动台「输入即搜索」（大梁老师 2026-12-12 定）：不显示搜索框，刘海展开到启动台
+/// 就接管键盘，直接打字即过滤，回车启动第一个结果，Esc 清空。
+/// 关键词显示在页内置顶行的位置：一打字（含输入法组字中）置顶行让位给关键词，清空即恢复。
+/// 底层仍是一个真 TextField——中文输入法的拼音组字要靠它才能上屏；
+/// 空着时无占位符、光标透明，看上去什么都没有。
+/// 代价（已知并接受）：鼠标划过刘海误展开到启动台时，这期间敲的字会进搜索
 struct LauncherSearchField: View {
     @EnvironmentObject var vm: NotchViewModel
     @EnvironmentObject var store: LauncherStore
+    /// 输入法组字中（拼音还没上屏）：此时 searchText 仍空，但关键词行必须露出来
+    @Binding var composing: Bool
     @FocusState private var focused: Bool
-    @State private var hoveringField = false
+
+    private var showing: Bool { !store.searchText.isEmpty || composing }
 
     var body: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: 10) {
             Image(systemName: "magnifyingglass")
-                .font(.system(size: 10))
-                .foregroundColor(.white.opacity(0.4))
-            TextField("", text: $store.searchText,
-                      prompt: Text("搜索应用")
-                          .foregroundColor(.white.opacity(0.3)))
+                .font(.system(size: 17, weight: .medium))
+                .foregroundColor(DS.ink3)
+                .opacity(showing ? 1 : 0)
+            TextField("", text: $store.searchText)
                 .textFieldStyle(.plain)
-                .font(.system(size: 11))
+                .font(.system(size: 20, weight: .medium))
                 .foregroundColor(.white)
+                .tint(showing ? .white : .clear)
                 .focused($focused)
                 .onSubmit { launchFirstResult() }
-                .onExitCommand {
-                    store.searchText = ""
-                    focused = false
-                }
+                .onExitCommand { store.searchText = "" }
         }
-        .padding(.horizontal, 10)
-        // 胶囊定高 31：与同排标签/顶条按钮的胶囊(42×31)上下沿齐平（大梁老师定）
-        .frame(width: 230, height: 31)
-        .background(Capsule().fill(Color.white.opacity(focused ? 0.14 : 0.08)))
-        // 交互范围 = 整个胶囊（大梁老师定）：不止文字条，滑入任意处即变
-        // 工字光标，点任意处即聚焦输入
-        .contentShape(Capsule())
-        .onTapGesture { focused = true }
-        .onHover { inside in
-            hoveringField = inside
-            if inside { NSCursor.iBeam.push() } else { NSCursor.pop() }
+        .padding(.leading, 20)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .allowsHitTesting(showing)   // 空着时不挡下面置顶图标的点击与拖动
+        .onAppear { takeKeyboard() }
+        .onChange(of: vm.isExpanded) { _, expanded in
+            if expanded { takeKeyboard() } else { focused = false }
         }
-        // 布局占位缩回 25（与标签行同款负 padding）：行高、下方页面区不动
-        .padding(.vertical, -3)
-        .help("回车启动第一个结果，Esc 清空")
-        // 与闪问页同一个病：只看焦点，点一下搜索框什么都不输，刘海就再也收不回去了。
-        // 搜索框空着就该让它正常收起（详见 ChatStore.shouldHoldNotch）
         .onChange(of: focused) { _, _ in syncKeyboardHold() }
         .onChange(of: store.searchText) { _, _ in syncKeyboardHold() }
-        .onDisappear {
-            vm.keyboardHold = false
-            // 悬停中被收起时 onHover(false) 不会再来，补一次 pop 防工字光标残留
-            if hoveringField {
-                NSCursor.pop()
-                hoveringField = false
-            }
+        .onChange(of: composing) { _, _ in syncKeyboardHold() }
+        // 组字状态 SwiftUI 不暴露：盯字段编辑器的变更通知，问它有没有未上屏的拼音
+        .onReceive(NotificationCenter.default.publisher(for: NSText.didChangeNotification)) { note in
+            guard let editor = note.object as? NSTextView, editor.window === vm.panel else { return }
+            composing = editor.hasMarkedText()
         }
+        .onDisappear {
+            focused = false
+            composing = false
+            vm.keyboardHold = false
+        }
+    }
+
+    /// 展开且停在启动台：让刘海面板成为 key（非激活面板，前台 App 不换），输入框聚焦。
+    /// 收起时由 NotchViewModel.collapse 把键盘还给原前台 App
+    private func takeKeyboard() {
+        guard vm.isExpanded else { return }
+        vm.panel?.makeKey()
+        focused = true
     }
 
     /// 搜索框里真有字才挡住自动收起（口径同 ChatStore.shouldHoldNotch 的草稿分支）
     private func syncKeyboardHold() {
-        vm.keyboardHold = focused && !store.searchText.trimmingCharacters(in: .whitespaces).isEmpty
+        vm.keyboardHold = focused && (composing || !store.searchText.trimmingCharacters(in: .whitespaces).isEmpty)
     }
 
     private func launchFirstResult() {
@@ -68,12 +74,15 @@ struct LauncherSearchField: View {
     }
 }
 
-/// App 启动台：置顶槽位区 + 分隔线 + 全部应用滚动网格
+/// App 启动台：置顶槽位区 + 全部应用滚动网格
 struct LauncherView: View {
     @EnvironmentObject var store: LauncherStore
     @EnvironmentObject var vm: NotchViewModel
 
     @State private var draggingApp: AppEntry?
+    /// 输入法组字中（见 LauncherSearchField）
+    @State private var composing = false
+    private var searching: Bool { !store.searchText.isEmpty || composing }
     @State private var dragOffset: CGSize = .zero
     /// 出场动画开关：图标按位置错峰弹出（Launchpad 感）。
     /// 初值即「静默终态」：展开面板不改任何状态，图标物理上不可能动
@@ -84,33 +93,35 @@ struct LauncherView: View {
     @State private var entranceStaggered = false
 
     private let columns = Array(repeating: GridItem(.flexible(), spacing: 14), count: 8)
-    /// 图标(56pt)居中于网格单元，分隔线内缩到与首末列图标边缘对齐
-    private let edgeInset: CGFloat = 23
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            // 置顶区：固定槽位、只显示图标。拖动用 SwiftUI 手势自绘——图标跟手移动、
-            // 其它图标实时让位、松手弹簧弹回，全程动画自控（不走系统拖放的归位动画）
-            HStack(spacing: 14) {
-                ForEach(Array(store.pinned.enumerated()), id: \.element.id) { i, app in
-                    DraggablePinnedCell(app: app,
-                                        dragging: $draggingApp,
-                                        dragOffset: $dragOffset)
-                        .launcherPop(entrancePlayed, staggered: entranceStaggered,
-                                     delay: Double(i) * 0.03)
+            ZStack {
+                // 置顶区：固定槽位、只显示图标。拖动用 SwiftUI 手势自绘——图标跟手移动、
+                // 其它图标实时让位、松手弹簧弹回，全程动画自控（不走系统拖放的归位动画）
+                HStack(spacing: 14) {
+                    ForEach(Array(store.pinned.enumerated()), id: \.element.id) { i, app in
+                        DraggablePinnedCell(app: app,
+                                            dragging: $draggingApp,
+                                            dragOffset: $dragOffset)
+                            .launcherPop(entrancePlayed, staggered: entranceStaggered,
+                                         delay: Double(i) * 0.03)
+                    }
+                    ForEach(Array(0..<max(0, store.maxPinned - store.pinned.count)), id: \.self) { j in
+                        EmptySlotView()
+                            .launcherPop(entrancePlayed, staggered: entranceStaggered,
+                                         delay: Double(store.pinned.count + j) * 0.03)
+                    }
                 }
-                ForEach(Array(0..<max(0, store.maxPinned - store.pinned.count)), id: \.self) { j in
-                    EmptySlotView()
-                        .launcherPop(entrancePlayed, staggered: entranceStaggered,
-                                     delay: Double(store.pinned.count + j) * 0.03)
-                }
+                // 打字搜索时置顶行让位给关键词（只淡出，不改布局，下方网格不跳）
+                .opacity(searching ? 0 : 1)
+                LauncherSearchField(composing: $composing)
             }
+            .animation(.easeOut(duration: 0.15), value: searching)
 
-            // 浅分隔线区分置顶区与全部应用
-            Rectangle()
-                .fill(Color.white.opacity(0.08))
-                .frame(height: 1)
-                .padding(.horizontal, edgeInset)
+            // 置顶区与全部应用之间只留白，不画分隔线（整个界面不用线条分区）。
+            // 试过给置顶区垫浅底托盘：图标格子比左右基准线宽，托盘要么溢出基准线、要么贴着图标
+            Color.clear.frame(height: 10)
 
             ScrollView(showsIndicators: false) {
                 if store.filteredApps.isEmpty {
@@ -222,7 +233,7 @@ private struct DraggablePinnedCell: View {
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 5)
                 .background(RoundedRectangle(cornerRadius: 8)
-                    .fill(Color.white.opacity(hovering ? 0.12 : 0)))
+                    .fill(hovering ? DS.raised : .clear))
                 .background(GeometryReader { g in
                     Color.clear.onAppear { cellW = g.size.width }
                 })
@@ -281,9 +292,9 @@ private struct DraggablePinnedCell: View {
 /// 置顶区空槽位：右键下方应用图标可置顶到此处
 private struct EmptySlotView: View {
     var body: some View {
+        // 空槽用一块浅底示意「这里能放」，不再用虚线框
         RoundedRectangle(cornerRadius: 11)
-            .strokeBorder(Color.white.opacity(0.12),
-                          style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
+            .fill(Color.white.opacity(0.05))
             .frame(width: 56, height: 56)
             .overlay(
                 Image(systemName: "plus")
@@ -326,8 +337,8 @@ private struct AppCell: View {
                     .offset(y: jumping ? -10 : 0)
                 if showsName {
                     Text(app.name)
-                        .font(.system(size: 11))
-                        .foregroundColor(.white.opacity(0.65))
+                        .font(DS.secondary)
+                        .foregroundColor(DS.ink2)
                         .lineLimit(1)
                         .truncationMode(.tail)
                 }
@@ -336,7 +347,7 @@ private struct AppCell: View {
             .padding(.vertical, 5)
             .background(
                 RoundedRectangle(cornerRadius: 8)
-                    .fill(Color.white.opacity(hovering ? 0.12 : 0)))
+                    .fill(hovering ? DS.raised : .clear))
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }

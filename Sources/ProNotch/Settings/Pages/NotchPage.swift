@@ -37,30 +37,19 @@ struct NotchPage: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            PageTitle(title: "刘海设置")
-
+            SectionLabel(text: "收起时两侧")
             SettingsCard {
-                NotchPreview(editingExternal: $editingExternal)
-                    .padding(.horizontal, 14).padding(.top, 16).padding(.bottom, 14)
                 // 内置屏、外接屏各一套槽位（大梁老师 2026-12-10：信息可以只放在某一块屏上）。
-                // 两类屏都在用时才出现这一行；只有一类时下面两行就是改那一类
-                if screenKinds.builtIn && screenKinds.external != nil {
-                    CardDivider()
-                    SettingsRow(title: "设置哪块屏") {
-                        SegmentedPicker(options: [false, true], title: { $0 ? "外接屏" : "内置屏" },
-                                        selection: $editingExternal)
-                    }
-                }
-                CardDivider()
+                // 两类屏都在用时预览里两块并排，点哪块，下面左/右两行就改哪块
+                NotchPreview(editingExternal: $editingExternal)
+                    .padding(.horizontal, 14).padding(.top, 16).padding(.bottom, 6)
                 SettingsRow(title: "左侧") {
                     SegmentedPicker(options: NotchSlot.allCases, title: { $0.title }, selection: leftBinding)
                 }
-                CardDivider()
                 SettingsRow(title: "右侧") {
                     SegmentedPicker(options: NotchSlot.allCases, title: { $0.title }, selection: rightBinding)
                 }
                 if anyClockSlot {
-                    CardDivider()
                     SettingsRow(title: "时区") {
                         PopupMenu(label: settings.clockZone.title) {
                             ForEach(ClockZone.allCases) { zone in
@@ -69,9 +58,11 @@ struct NotchPage: View {
                         }
                     }
                 }
-                CardDivider()
+            }
+
+            SectionLabel(text: "显示")
+            SettingsCard {
                 SettingsRow(title: "全屏时隐藏") { ThemedSwitch(isOn: $settings.hideNotchInFullscreen) }
-                CardDivider()
                 SettingsRow(title: "显示在") {
                     SegmentedPicker(options: NotchScreenMode.allCases, title: { $0.title },
                                     selection: $settings.notchScreenMode)
@@ -142,10 +133,10 @@ struct NotchPage: View {
                 }
             }
 
-            SectionLabel(text: "音量与亮度")
             SettingsCard {
-                SettingsRow(title: "按键时在刘海显示") {
+                SettingsRow(title: "按键时显示") {
                     ChipGroup(options: ["音量", "亮度"], title: { $0 },
+                              icon: { $0 == "音量" ? "speaker.wave.2" : "sun.max" },
                               isOn: { $0 == "音量" ? settings.volumeHUDEnabled : settings.brightnessHUDEnabled },
                               toggle: { name in
                                   if name == "音量" { settings.volumeHUDEnabled.toggle() }
@@ -192,7 +183,7 @@ private struct CityPicker: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("世界时钟城市").font(.system(size: 13, weight: .semibold)).foregroundColor(SettingsTheme.text)
+            Text("世界时钟城市").font(.system(size: 13, weight: .medium)).foregroundColor(SettingsTheme.text)
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), alignment: .leading), count: 3), spacing: 6) {
                 ForEach(ClockZone.allCases) { zone in
                     let on = settings.clockCardZones.contains(zone)
@@ -200,19 +191,26 @@ private struct CityPicker: View {
                         if on { settings.clockCardZones.removeAll { $0 == zone } }
                         else { settings.clockCardZones.append(zone) }
                     } label: {
-                        Text(zone.title).font(.system(size: 12))
-                            .foregroundColor(on ? SettingsTheme.text : SettingsTheme.textMuted)
-                            .lineLimit(1)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, 10).padding(.vertical, 5)
-                            .background(RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                .fill(on ? SettingsTheme.fillOn : SettingsTheme.fillOff))
-                            .contentShape(Rectangle())
+                        // 选中的城市右侧标序号：点击顺序即卡上顺序，靠数字表达，不写说明
+                        HStack(spacing: 4) {
+                            Text(zone.title).font(.system(size: 12))
+                                .foregroundColor(on ? SettingsTheme.text : SettingsTheme.textMuted)
+                                .lineLimit(1)
+                            Spacer(minLength: 0)
+                            if let i = settings.clockCardZones.firstIndex(of: zone) {
+                                Text("\(i + 1)").font(.system(size: 11).monospacedDigit())
+                                    .foregroundColor(SettingsTheme.textSecondary)
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 10).padding(.vertical, 5)
+                        .background(RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .fill(on ? SettingsTheme.fillOn : SettingsTheme.fillOff))
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                 }
             }
-            Text("点击顺序即卡上顺序").font(.system(size: 11)).foregroundColor(SettingsTheme.textMuted)
         }
         .padding(16).frame(width: 380)
         .background(SettingsTheme.card)

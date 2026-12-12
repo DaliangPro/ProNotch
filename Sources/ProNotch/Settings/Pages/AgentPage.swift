@@ -7,7 +7,6 @@ struct AgentPage: View {
     @EnvironmentObject var glow: GlowController
 
     @State private var probeResults: [AgentProbeResult] = []   // 本地 Agent 检测结果（进页 / 点扫描时刷新）
-    @State private var discoveredTools: [DiscoveredTool] = []  // 认识但暂无监控能力的工具（仅展示）
     @State private var colorPopover = false
 
     /// 只列扫描发现的家（大梁老师定：没装就不出现选项）；已勾选但本体已卸载的仍显示，
@@ -23,8 +22,6 @@ struct AgentPage: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            PageTitle(title: "Agent 提醒")
-
             SettingsSectionHeader(text: "本地 Agent") {
                 TextButton(title: "重新扫描") { rescan() }
             }
@@ -49,11 +46,7 @@ struct AgentPage: View {
                     }
                 }
             }
-            if !discoveredTools.isEmpty {
-                SettingsNote(text: "另检测到 \(discoveredTools.map(\.name).joined(separator: "、"))，暂不支持")
-            }
 
-            SectionLabel(text: "完成提醒")
             SettingsCard {
                 // 总开关与刘海面板上的「Agent 提醒」按钮是同一个 glowEnabled
                 SettingsRow(title: "完成时提醒") { ThemedSwitch(isOn: $settings.glowEnabled) }
@@ -72,11 +65,9 @@ struct AgentPage: View {
                         SettingsSlider(title: "厚度", value: $settings.glowThickness, range: 40...180,
                                        display: "\(Int(settings.glowThickness)) pt")
                     }
-                    CardDivider()
-                    if alertKinds.isEmpty {
-                        SettingsRow(title: "哪些家", subtitle: "先在上面点亮一家") { EmptyView() }
-                    } else {
-                        SettingsVRow(title: "哪些家", subtitle: "会写入该 Agent 的钩子配置") {
+                    // 一家都没点亮时不出现「哪些家」「颜色」两行
+                    if !alertKinds.isEmpty {
+                        SettingsVRow(title: "哪些家") {
                             ChipGroup(options: alertKinds, title: { $0.displayName },
                                       isOn: { settings.alertAgents.contains($0) },
                                       toggle: { kind in
@@ -105,7 +96,6 @@ struct AgentPage: View {
                 }
             }
 
-            SectionLabel(text: "额度")
             SettingsCard {
                 // 与菜单栏主菜单「Agent 额度」同一份状态；每家是否露出在菜单栏面板该家页面里设
                 SettingsRow(title: "菜单栏显示额度") { ThemedSwitch(isOn: $settings.showUsageInMenuBar) }
@@ -117,7 +107,7 @@ struct AgentPage: View {
     /// 颜色弹出层：每家一个取色器 + 「预览」（点亮该色边调边看，再点熄灭）
     private var colorEditor: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("提醒颜色").font(.system(size: 13, weight: .semibold)).foregroundColor(SettingsTheme.text)
+            Text("提醒颜色").font(.system(size: 13, weight: .medium)).foregroundColor(SettingsTheme.text)
             ForEach(alertKinds) { kind in
                 HStack(spacing: 10) {
                     Text(kind.displayName).font(.system(size: 13)).foregroundColor(SettingsTheme.text)
@@ -156,6 +146,5 @@ struct AgentPage: View {
 
     private func rescan() {
         probeResults = AgentProbe.detect()
-        discoveredTools = AgentProbe.detectTools()
     }
 }

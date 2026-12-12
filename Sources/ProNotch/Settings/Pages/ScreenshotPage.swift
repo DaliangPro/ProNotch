@@ -14,8 +14,6 @@ struct ScreenshotPage: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            PageTitle(title: "超级截图")
-
             SettingsCard {
                 SettingsRow(title: "快捷键") {
                     ShortcutRecorderField(shortcut: $settings.screenshotShortcut,
@@ -49,7 +47,7 @@ struct ScreenshotPage: View {
                 if settings.translateEngine == "system" {
                     // 本机离线翻译：按原文语言下载语言包（免费、一次性），是否已装由系统判断——
                     // 不预查，LanguageAvailability().status 会无限挂起
-                    SettingsRow(title: "语言包", subtitle: "选原文语言，由系统弹窗下载") {
+                    SettingsRow(title: "语言包") {
                         PopupMenu(label: "下载") {
                             ForEach(SettingsStore.translateLangs.filter { $0 != settings.translateTargetLang }, id: \.self) { lang in
                                 Button(lang) {
@@ -70,7 +68,7 @@ struct ScreenshotPage: View {
                         }
                     }
                     CardDivider()
-                    SettingsRow(title: "深度思考", subtitle: "翻译用不上，关掉更快") {
+                    SettingsRow(title: "深度思考") {
                         ThemedSwitch(isOn: $settings.translateThinking)
                     }
                     CardDivider()

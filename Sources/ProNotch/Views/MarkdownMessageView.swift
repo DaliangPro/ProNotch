@@ -699,30 +699,26 @@ struct MarkdownMessageView: View {
         }
         return VStack(alignment: .leading, spacing: 0) {
             Grid(alignment: .topLeading, horizontalSpacing: 0, verticalSpacing: 0) {
+                // 不画格线（整个界面不用线条分区）：表头亮一档，数据行斑马纹隔行加底
                 GridRow {
                     ForEach(0..<columns, id: \.self) { i in
                         tableCell(cell(header, i), align: align(i), isHeader: true)
                     }
                 }
-                Divider().gridCellUnsizedAxes(.horizontal).overlay(Color.white.opacity(0.22))
+                .background(Color.white.opacity(0.07))
                 ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
                     GridRow {
                         ForEach(0..<columns, id: \.self) { i in
                             tableCell(cell(row, i), align: align(i), isHeader: false)
                         }
                     }
-                    // 行间细线，最后一行不画（下面已经是表格外框）
-                    if index < rows.count - 1 {
-                        Divider().gridCellUnsizedAxes(.horizontal)
-                            .overlay(Color.white.opacity(0.10))
-                    }
+                    .background(Color.white.opacity(index % 2 == 1 ? 0.03 : 0))
                 }
             }
         }
         .background(RoundedRectangle(cornerRadius: 8, style: .continuous)
             .fill(Color.white.opacity(0.05)))
-        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous)
-            .strokeBorder(Color.white.opacity(0.12), lineWidth: 0.5))
+        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 
     private func listView(_ items: [String],

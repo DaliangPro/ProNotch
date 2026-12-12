@@ -626,6 +626,8 @@ enum SessionUsage {
                 name = titleize(kimiFirstPrompt(item.url)) ?? "Kimi 会话"
             case .grok:
                 name = titleize(grokTitle(item.url)) ?? "Grok 会话"
+            case .antigravity:
+                name = "Antigravity 会话"   // 不扫 Antigravity 会话，实际走不到这里
             }
             return TaskUsage(id: item.id, name: name, tokens: item.tokens,
                              percentOfTotal: Double(item.tokens) / Double(total) * used)
@@ -650,7 +652,7 @@ enum SessionUsage {
     }
 
     /// Grok 对话名：同目录 summary.json 的 session_summary；实测 Grok 不自动命名、该字段多为空，
-    /// 故回退 chat_history 首句 prompt（与监控台同口径）
+    /// 故回退 chat_history 首句 prompt
     private static func grokTitle(_ updatesURL: URL) -> String? {
         let dir = updatesURL.deletingLastPathComponent()
         if let data = try? Data(contentsOf: dir.appendingPathComponent("summary.json")),
@@ -710,7 +712,7 @@ enum SessionUsage {
 
     /// Codex 会话的项目名（turn_context / session_meta 的 cwd）——没 thread_name 时兜底。
     /// 先尾部找 turn_context；尾部没有（超长单轮把它挤出窗口）再读头部 512KB 找 session_meta，
-    /// 与 AgentSessionsStore.parseCodex 同策略——否则兜出「Codex 会话」这种无信息名字
+    /// 否则兜出「Codex 会话」这种无信息名字
     private static func codexProjectName(_ url: URL) -> String? {
         if let tail = readTail(url, bytes: 64 * 1024) {
             for raw in tail.split(separator: "\n").reversed() {

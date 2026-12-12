@@ -40,9 +40,8 @@ struct NotchGrownCard<Content: View>: View {
             .padding(.top, vm.notchRect.height + topGap)
             .padding(.bottom, bottomGap)
             .frame(width: width)
-            // 放大版刘海形状（与展开面板同一套语言）；描边跟随光晕色
+            // 放大版刘海形状（与展开面板同一套语言）。不描边：醒目靠周边呼吸光晕
             .background(shape.fill(Color.black))
-            .overlay(shape.stroke(glow.opacity(0.35), lineWidth: 0.5))
             .contentShape(Rectangle())
     }
 

@@ -13,8 +13,6 @@ struct GeneralPage: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            PageTitle(title: "通用")
-
             SettingsCard {
                 SettingsRow(title: "开机自动启动") { ThemedSwitch(isOn: $settings.launchAtLogin) }
             }
@@ -22,38 +20,32 @@ struct GeneralPage: View {
                 SettingsNote(text: hint)
             }
 
-            SectionLabel(text: "软件")
+            // 软件一行：名字 + 版本，右侧检查更新与项目主页（2026-12-12 三行合一）
             SettingsCard {
-                HStack {
-                    Text("ProNotch").font(.system(size: 13, weight: .semibold)).foregroundColor(SettingsTheme.text)
-                    Spacer()
-                    Text(updates.currentVersion).font(.system(size: 12)).foregroundColor(SettingsTheme.textMuted)
+                HStack(spacing: 12) {
+                    HStack(spacing: 6) {
+                        Text("ProNotch").font(.system(size: 13, weight: .medium)).foregroundColor(SettingsTheme.text)
+                        Text(updates.currentVersion).font(.system(size: 12)).foregroundColor(SettingsTheme.textMuted)
+                    }
+                    Spacer(minLength: 8)
+                    updateStatus
+                    if updates.checking {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        TextButton(title: "检查更新") { updates.check() }
+                    }
+                    IconLinkButton(icon: "chevron.left.forwardslash.chevron.right",
+                                   help: "项目主页（GitHub）",
+                                   url: URL(string: "https://github.com/DaliangPro/ProNotch")!)
                 }
                 .padding(.horizontal, 14).padding(.vertical, 11)
-                CardDivider()
-                SettingsRow(title: "更新") {
-                    HStack(spacing: 12) {
-                        updateStatus
-                        if updates.checking {
-                            ProgressView().controlSize(.small)
-                        } else {
-                            TextButton(title: "检查") { updates.check() }
-                        }
-                    }
-                }
-                CardDivider()
-                SettingsRow(title: "项目主页") {
-                    Link("github.com/DaliangPro/ProNotch",
-                         destination: URL(string: "https://github.com/DaliangPro/ProNotch")!)
-                        .font(.system(size: 12, weight: .medium)).foregroundColor(SettingsTheme.text)
-                }
             }
 
             SectionLabel(text: "权限")
             SettingsCard {
                 ForEach(Array(permissions.enumerated()), id: \.offset) { i, kind in
                     if i > 0 { CardDivider() }
-                    SettingsRow(title: kind.title, subtitle: kind.usedBy) {
+                    SettingsRow(title: kind.title, icon: kind.featureIcon) {
                         if granted[kind] ?? false {
                             Text("已授权").font(.system(size: 12)).foregroundColor(SettingsTheme.textMuted)
                         } else {

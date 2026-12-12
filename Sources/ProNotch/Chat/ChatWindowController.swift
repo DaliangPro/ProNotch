@@ -427,11 +427,7 @@ struct ChatWindowChrome: View {
         .frame(width: 220)
         .frame(maxHeight: .infinity)
         .background(ChatWindowPalette.surface1)
-        // 只在左边描一道线：右边贴着窗沿，再描一条就成了双线
-        .overlay(alignment: .leading) {
-            Rectangle().fill(ChatWindowPalette.divider).frame(width: 1)
-        }
-        // 悬浮在正文之上，左缘一道投影交代层级
+        // 悬浮在正文之上，左缘一道投影交代层级（不描边，整个界面不用线条分区）
         .shadow(color: .black.opacity(0.30), radius: 14, x: -5)
         // 动画由 historyButton 的 withAnimation 驱动（只动这次插拔，不碰别的）；
         // 这里刻意不挂 .animation(value:)——挂在大子树上的隐式动画吃过大亏

@@ -23,12 +23,12 @@ enum PermissionKind {
         }
     }
 
-    /// 它管哪个功能（通用页权限卡的副标题）
-    var usedBy: String {
+    /// 它管的那个功能的图标（通用页权限行的行首图标，代替文字说明）
+    var featureIcon: String {
         switch self {
-        case .accessibility: return "音量与亮度"
-        case .location: return "天气"
-        case .screenRecording: return "截图"
+        case .accessibility: return "speaker.wave.2"
+        case .location: return "cloud.sun"
+        case .screenRecording: return "crop"
         }
     }
 

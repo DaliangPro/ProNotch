@@ -15,7 +15,7 @@ struct AppEnvironment {
     let snippets: SnippetStore
     let chat: ChatStore
     let usage: UsageStore
-    let agentSessions: AgentSessionsStore
+    let agentHosts: AgentHostStore
     let agentActivity: AgentActivityStore
     let agentCompletion: AgentCompletionStore
     let quickActions: QuickActionsStore
@@ -37,7 +37,6 @@ extension View {
             .environmentObject(env.quickActions)
             .environmentObject(env.settings)
             .environmentObject(env.usage)
-            .environmentObject(env.agentSessions)
             .environmentObject(env.agentActivity)
             .environmentObject(env.agentCompletion)
             .environmentObject(env.memory)

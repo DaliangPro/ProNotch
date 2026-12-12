@@ -8,8 +8,6 @@ struct ChatPage: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            PageTitle(title: "AI 闪问")
-
             SettingsCard {
                 SettingsRow(title: "快捷键") {
                     ShortcutRecorderField(shortcut: $settings.chatShortcut,
@@ -28,14 +26,20 @@ struct ChatPage: View {
                 SettingsRow(title: "深度思考") { ThemedSwitch(isOn: $chatStore.thinkingEnabled) }
             }
 
-            SectionLabel(text: "联网搜索")
             SettingsCard {
-                SettingsRow(title: "搜索服务", subtitle: searchHint) {
+                // 搜索走 DeepSeek，与 DeepSeek 模型同账号同 Key，不另配
+                SettingsRow(title: "联网搜索") {
                     HStack(spacing: 12) {
                         searchTestStatus
+                        Text("DeepSeek").font(.system(size: 12)).foregroundColor(SettingsTheme.textMuted)
                         if chatStore.deepSeekProvider != nil {
                             TextButton(title: "测试") { chatStore.testSearch() }
                         }
+                    }
+                }
+                if chatStore.deepSeekProvider == nil {
+                    WarningRow(text: "未添加 DeepSeek 服务商，联网搜索不可用", action: "去添加") {
+                        settings.pendingSection = SettingsSection.models.rawValue
                     }
                 }
             }
@@ -46,12 +50,6 @@ struct ChatPage: View {
         guard !chatStore.model.isEmpty else { return "未选" }
         let name = chatStore.providers.first { $0.id == chatStore.currentProviderID }?.name ?? ""
         return "\(name.isEmpty ? "未命名" : name) · \(chatStore.model)"
-    }
-
-    /// 与 DeepSeek 模型同账号同 Key，不另配
-    private var searchHint: String {
-        guard let p = chatStore.deepSeekProvider else { return "DeepSeek · 未添加 DeepSeek 服务商" }
-        return "DeepSeek · 共用「\(p.name.isEmpty ? "DeepSeek" : p.name)」的 Key"
     }
 
     @ViewBuilder private var searchTestStatus: some View {

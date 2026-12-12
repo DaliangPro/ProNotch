@@ -13,11 +13,9 @@ struct ClipboardPage: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            PageTitle(title: "剪贴板与话术")
-
             SettingsCard {
                 // 关 = 停 0.5 秒轮询（真停机）；历史保留，清空是下面那行的独立职责
-                SettingsRow(title: "记录剪贴板", subtitle: "关闭后停止记录，历史保留") {
+                SettingsRow(title: "记录剪贴板") {
                     ThemedSwitch(isOn: $settings.clipboardEnabled)
                 }
                 CardDivider()
@@ -52,9 +50,7 @@ struct ClipboardPage: View {
             SettingsSectionHeader(text: "常用话术") {
                 TextButton(title: "新增") { beginAdd() }
             }
-            if snippets.snippets.isEmpty {
-                SettingsNote(text: "新增后在剪贴板面板按 Tab 切到话术，双击粘贴")
-            } else {
+            if !snippets.snippets.isEmpty {
                 SettingsCard {
                     ForEach(Array(snippets.snippets.enumerated()), id: \.element.id) { i, s in
                         if i > 0 { CardDivider() }
@@ -85,7 +81,7 @@ struct ClipboardPage: View {
     private var editorSheet: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(editingID == nil ? "新增话术" : "编辑话术")
-                .font(.system(size: 15, weight: .semibold)).foregroundColor(SettingsTheme.text)
+                .font(.system(size: 15, weight: .medium)).foregroundColor(SettingsTheme.text)
             ThemedTextField(placeholder: "标题（可选）", text: $draftTitle)
             TextEditor(text: $draftContent)
                 .font(.system(size: 13)).foregroundColor(SettingsTheme.text)
@@ -95,9 +91,9 @@ struct ClipboardPage: View {
                 Spacer()
                 TextButton(title: "取消") { editorShown = false }
                 Button { commit() } label: {
-                    Text("完成").font(.system(size: 13, weight: .semibold)).foregroundColor(.white)
+                    Text("完成").font(.system(size: 13, weight: .medium)).foregroundColor(.white)
                         .padding(.horizontal, 16).padding(.vertical, 6)
-                        .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(SettingsTheme.accent))
+                        .background(Capsule().fill(SettingsTheme.accent))
                 }
                 .buttonStyle(.plain).keyboardShortcut(.defaultAction)
                 .disabled(draftContent.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)

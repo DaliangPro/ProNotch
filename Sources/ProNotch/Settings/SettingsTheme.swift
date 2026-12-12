@@ -15,8 +15,6 @@ enum SettingsTheme {
     static let card = Color(hex: "#303030")
     /// 最深一档
     static let notchStrip = Color(hex: "#141414")
-    /// 分割线：比卡片亮一档
-    static let divider = Color(hex: "#3C3C3C")
     /// 正文与操作文字
     static let text = Color(hex: "#FAFAFA")
     /// 次级文字

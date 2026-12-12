@@ -1,16 +1,10 @@
 import SwiftUI
 
-/// 展开后的面板内容：顶行 = 标签栏（左）+ 当前页功能区（右），下方为功能页
+/// 展开后的面板内容：顶部一排 = 页签（刘海左）+ 全局工具（刘海右），下方为功能页
 struct ExpandedContentView: View {
     @EnvironmentObject var vm: NotchViewModel
     @EnvironmentObject var launcherStore: LauncherStore
-    @EnvironmentObject var chatStore: ChatStore
     @EnvironmentObject var quickActions: QuickActionsStore
-    @EnvironmentObject var agentSessions: AgentSessionsStore
-    @EnvironmentObject var usageStore: UsageStore
-    @EnvironmentObject var memoryStore: MemoryStore
-    @EnvironmentObject var diskStore: DiskStore
-    @EnvironmentObject var weatherStore: WeatherStore
 
     @State private var draggedTab: NotchViewModel.Tab?
     @State private var tabDragOffset: CGSize = .zero
@@ -32,26 +26,33 @@ struct ExpandedContentView: View {
     static let pageHInset: CGFloat = 23
     /// 顶行/标签行的行内边距（离屏渲染实测校准）：负 padding 胶囊按钮的可见胶囊
     /// 比布局框每边多凸 3pt，leading 26 恰好让首颗胶囊左缘压在 43 基准线上；
-    /// 行尾是普通胶囊（搜索框/Agent 提醒），trailing 23 让其右缘压在 917 对称线上
+    /// 行尾是普通胶囊（深浅色切换等），trailing 23 让其右缘压在 917 对称线上
     private let rowLeading: CGFloat = 26
     private let rowTrailing: CGFloat = 23
 
     var body: some View {
         VStack(spacing: 10) {
-            // 刘海两侧的快捷操作区（中间给真实刘海让位）：
-            // 左侧 = 设置入口 + 三枚状态开关（防休眠 / 净屏 / 锁定），同款胶囊同款青色激活
-            // 右侧 = 系统外观切换 + Agent 完成提醒总开关
+            // 唯一一排（2026-12-12 两排合一，大梁老师定）：中间给真实刘海让位。
+            // 左侧 = 页签（导航，最常用，贴左基准线）；右侧 = 同尺寸图标（防休眠 / 净屏 / 设置 / 深浅色）。
+            // 各页自己的控件不再占顶排：启动台打字即搜（关键词显示在页内），
+            // 闪问的模型切换在输入框里，额度 / 组件页自动刷新
             HStack(spacing: 0) {
-                HStack(spacing: 14) {   // 间距与标签行一致，四颗列位对齐下方前四个标签
-                    // 顺序：设置 → 防休眠 → 净屏 → 锁定
-                    // 设置入口：固定最左；实心齿轮（大梁老师从候选 A 选定）
-                    StripButton(icon: "gearshape.fill",
-                                help: "打开 ProNotch 设置") {
-                        quickActions.openAppSettings()
-                        vm.collapseNow()
+                HStack(spacing: 14) {
+                    // 标签拖动换位：与启动台置顶图标同款自绘手势重排（大梁老师点名去虚影），
+                    // 顺序持久化由 tabOrder didSet 承接
+                    ForEach(vm.visibleTabs, id: \.self) { tab in
+                        DraggableTabCell(tab: tab, isActive: shownTab == tab, ns: tabIndicatorNS,
+                                         dragging: $draggedTab, dragOffset: $tabDragOffset)
                     }
-                    .notchTip("打开设置")
-                    // 防休眠（状态类开关）：显示器图标（大梁老师选定），恒定字形、开启态青色区分
+                    Spacer(minLength: 0)
+                }
+                .frame(maxWidth: .infinity)
+
+                Color.clear.frame(width: vm.notchRect.width + 24)
+
+                HStack(spacing: 14) {
+                    Spacer(minLength: 0)
+                    // 防休眠（状态类开关）：显示器图标（大梁老师选定），恒定字形、开启态强调色区分
                     StripToggle(icon: "display",
                                 active: quickActions.caffeinateActive,
                                 help: quickActions.caffeinateActive
@@ -70,51 +71,23 @@ struct ExpandedContentView: View {
                         quickActions.toggleDesktopIcons()
                     }
                     .notchTip(quickActions.desktopIconsHidden ? "净屏 · 已开启" : "净屏（隐藏桌面图标）")
-                    // 锁定面板（大梁老师 2026-07-26 定）：原先是浮在面板左边缘的一枚锁，
-                    // 悬停会展开「锁定」中文标签；现收进这一排，与净屏同款 StripToggle——
-                    // 无内嵌文字、点一下即切，中文说明只走悬停气泡。
-                    // 字形恒定不随开关变（不再 lock.open ↔ lock.fill 互换），
-                    // 只靠青色区分开关态，与左边防休眠 / 净屏两颗同一套语言。
-                    // 说明文字恒为「锁定刘海」（大梁老师定），不随开关态改口径
-                    StripToggle(icon: "lock",
-                                active: vm.isPinned,
-                                help: "锁定刘海") {
-                        vm.isPinned.toggle()
+                    // 设置入口：实心齿轮（大梁老师从候选 A 选定）
+                    StripButton(icon: "gearshape.fill",
+                                help: "打开 ProNotch 设置") {
+                        quickActions.openAppSettings()
+                        vm.collapseNow()
                     }
-                    .notchTip("锁定刘海")
-                    Spacer()
-                }
-                .frame(maxWidth: .infinity)
-
-                Color.clear.frame(width: vm.notchRect.width + 24)
-
-                HStack(spacing: 6) {
-                    Spacer()
-                    AppearanceSlider()
+                    .notchTip("打开设置")
+                    // 深浅色：单个图标，收在最右
+                    AppearanceToggle()
                         .notchTip("系统颜色切换")
-                    // Agent 完成提醒总开关：橙(Claude)→蓝(Codex)双色描边胶囊
-                    AgentReminderToggle()
                 }
                 .frame(maxWidth: .infinity)
             }
             .frame(height: vm.notchRect.height)
             .padding(.leading, rowLeading)
             .padding(.trailing, rowTrailing)
-            .zIndex(1)   // 抬高：让悬停气泡能盖在下方标签行/内容之上，不被遮挡
-
-            HStack(spacing: 14) {
-                // 标签拖动换位：与启动台置顶图标同款自绘手势重排（大梁老师点名去虚影），
-                // 顺序持久化由 tabOrder didSet 承接
-                ForEach(vm.visibleTabs, id: \.self) { tab in
-                    DraggableTabCell(tab: tab, isActive: shownTab == tab, ns: tabIndicatorNS,
-                                     dragging: $draggedTab, dragOffset: $tabDragOffset)
-                }
-                Spacer()
-                accessory
-            }
-            .padding(.leading, rowLeading)
-            .padding(.trailing, rowTrailing)
-            .zIndex(0.5)   // 抬高：标签图标的悬停气泡往下弹 32pt 落进内容区，不抬会被内容页盖住
+            .zIndex(1)   // 抬高：页签与按钮的悬停气泡往下弹进内容区，不抬会被内容页盖住
 
             // ZStack 让过渡期间新旧两页共存：新页顺切换方向滑入淡入，旧页同向滑出淡出
             ZStack {
@@ -126,8 +99,6 @@ struct ExpandedContentView: View {
                         ChatView()
                     case .usage:
                         UsageView()
-                    case .agent:
-                        AgentSessionsView()
                     case .widgets:
                         WidgetsView()
                     }
@@ -154,42 +125,8 @@ struct ExpandedContentView: View {
         .onChange(of: vm.isExpanded) { _, expanded in
             if expanded {
                 launcherStore.refreshIfNeeded()
-                agentSessions.refresh()   // Agent 会话列表随面板展开刷新(10 秒节流)
             } else {
                 launcherStore.searchText = ""
-            }
-        }
-    }
-
-    /// 顶行右侧：随当前标签页切换的功能区（跟 shownTab 与页面同步换、同事务淡入）
-    @ViewBuilder
-    private var accessory: some View {
-        switch shownTab {
-        case .launcher:
-            LauncherSearchField()
-        case .chat:
-            // 「新对话」入口移进了左侧会话栏；设置入口收进切换器下拉底部。
-            // 多套配置时切换器常驻（哪怕当前套没 Key），好让用户直接切到配好的那套
-            if chatStore.isConfigured || chatStore.providers.count > 1 {
-                ModelSwitcher()
-            }
-            if chatStore.isConfigured {
-                ConnectivityLight()
-            }
-        case .usage:
-            AccessoryButton(icon: "arrow.clockwise", tip: "刷新") { usageStore.refresh(force: true) }
-        case .agent:
-            if !agentSessions.sessions.isEmpty {
-                Text("\(agentSessions.sessions.count) 个会话")
-                    .font(.system(size: 11))
-                    .foregroundColor(.white.opacity(0.4))
-            }
-            AccessoryButton(icon: "arrow.clockwise", tip: "刷新") { agentSessions.refresh(force: true) }
-        case .widgets:
-            AccessoryButton(icon: "arrow.clockwise", tip: "刷新") {
-                memoryStore.refresh()
-                diskStore.refresh()
-                weatherStore.refresh(force: true)
             }
         }
     }
@@ -203,6 +140,9 @@ struct ModelSwitcher: View {
     /// 往下弹会整片溢出窗口底边被裁掉——那正是他反馈「菜单看不清字」的成因，
     /// 只不过上一版溢出的是左边缘。刘海那边仍是往下弹，行为不变
     var dropUp = false
+    /// 是否响应 ⌘K 呼出：只给独立窗口那份。刘海输入框里也有一份（同为往上弹），
+    /// 两份都听的话一次 ⌘K 会同时弹两个下拉
+    var handlesShortcut = false
 
     @EnvironmentObject var chatStore: ChatStore
     @EnvironmentObject var vm: NotchViewModel
@@ -303,7 +243,7 @@ struct ModelSwitcher: View {
         // ⌘K 呼出（任务书 §11）。只有独立窗口那份响应——刘海里的那份也监听的话，
         // 一次 ⌘K 会同时弹两个下拉
         .onChange(of: chatStore.openModelPickerTick) { _, _ in
-            guard dropUp else { return }
+            guard handlesShortcut else { return }
             withAnimation(.easeOut(duration: 0.12)) { showList = true }
             if chatStore.isConfigured, chatStore.availableModels.isEmpty { chatStore.fetchModels() }
         }
@@ -323,7 +263,7 @@ struct ModelSwitcher: View {
             // 多套配置：顶部先切「配置套」（切过去自动载入那套的 Key 与模型）
             if chatStore.providers.count > 1 {
                 providerSwitchSection
-                Rectangle().fill(Color.white.opacity(0.1)).frame(height: 1)
+                Color.clear.frame(height: 4)   // 分区只留白，不画线
             }
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 0) {
@@ -356,7 +296,7 @@ struct ModelSwitcher: View {
                 .padding(.vertical, 3)
             }
             .frame(height: listHeight)
-            Rectangle().fill(Color.white.opacity(0.1)).frame(height: 1)
+            Color.clear.frame(height: 4)
             SwitcherFooter {
                 // 打开应用「设置」窗口并直接定位到「AI 闪问」页（不在刘海内展开表单）
                 settings.pendingSection = SettingsSection.chat.rawValue
@@ -387,10 +327,9 @@ struct ModelSwitcher: View {
                                        style: .continuous)
                     .fill(Self.panelFill)
             } else {
+                // 刘海底是纯黑，阴影在黑底上看不见：靠比底亮一档的实色浮起来，不描边
                 RoundedRectangle(cornerRadius: 8)
-                    .fill(Color(red: 0.11, green: 0.11, blue: 0.12))
-                    .overlay(RoundedRectangle(cornerRadius: 8)
-                        .strokeBorder(Color.white.opacity(0.12), lineWidth: 1))
+                    .fill(Color(white: 0.17))
             }
         }
         // 往上弹时投影也要朝上：y 仍为 +4 的话，阴影正好落在下面那个「底座按钮」上，
@@ -550,39 +489,6 @@ struct ConnectivityLight: View {
     }
 }
 
-/// 顶行功能区图标按钮（大梁老师定：「刷新」不放中文放图标）：
-/// 42×31 胶囊与标签胶囊完全同框，中文说明走悬停气泡
-private struct AccessoryButton: View {
-    let icon: String
-    let tip: String
-    let action: () -> Void
-
-    @State private var hovering = false
-
-    /// 15.5 而非标签图标的 17：同样字号下各 symbol 的墨迹大小并不相等。
-    /// 离屏实测（点）——arrow.clockwise@17 是 15.0×18.0，箭头尖冒出字框，
-    /// 比同排的 gauge.with.needle 17×17、apple.terminal 20×16、square.grid.2x2 16×16
-    /// 都高一截，一排图标里就它显眼。降到 15.5 后墨迹 13.5×16.25，落回三者均高 16.3，
-    /// 视觉齐平（2026-07-26 大梁老师报「刷新按钮比左侧图标大」）
-    private let iconSize: CGFloat = 15.5
-
-    var body: some View {
-        Button(action: action) {
-            Image(systemName: icon)
-                .font(.system(size: iconSize))
-                .foregroundColor(.white.opacity(hovering ? 0.9 : 0.55))
-                .frame(width: 42, height: 31)
-                .background(Capsule().fill(Color.white.opacity(hovering ? 0.12 : 0)))
-                .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .onHover { hovering = $0 }
-        // 布局占位缩回 25（与标签行/搜索框同款负 padding）：行高不动
-        .padding(.vertical, -3)
-        .notchTip(tip)
-    }
-}
-
 /// 标签拖动换位：照搬启动台置顶图标的手势自绘重排（DraggablePinnedCell 同款）。
 /// 一个 DragGesture 兼任「点击切页」与「拖动换位」——移动超 6px 才算拖动；
 /// 拖过半格即实时 move + 弹簧让位，松手弹簧归零平滑落位。
@@ -649,8 +555,7 @@ private struct DraggableTabCell: View {
     }
 }
 
-/// 纯文字开关胶囊：开启时整体点亮青色
-/// 图标式状态开关（防休眠等）：与 StripButton 同款圆形，激活态青色
+/// 图标式状态开关（防休眠等）：与 StripButton 同款圆形，激活态用强调色
 private struct StripToggle: View {
     let icon: String
     let active: Bool
@@ -663,12 +568,12 @@ private struct StripToggle: View {
         Button(action: action) {
             Image(systemName: icon)
                 .font(.system(size: 14))
-                .foregroundColor(active ? .cyan : .white.opacity(hovering ? 0.9 : 0.5))
+                .foregroundColor(active ? DS.accent : .white.opacity(hovering ? 0.9 : 0.5))
                 // 与下方标签行同一套度量（大梁老师定：顶条三颗与四标签同宽同位同大）：
                 // 胶囊 42×31 + 热区 50×37 + 布局占位 36×25，配合左簇间距 14 列位对齐
                 .frame(width: 42, height: 31)
                 .background(Capsule().fill(
-                    active ? Color.cyan.opacity(0.18)
+                    active ? DS.accent.opacity(0.18)
                            : Color.white.opacity(hovering ? 0.12 : 0)))
                 .padding(.horizontal, 4)
                 .padding(.vertical, 3)
@@ -682,104 +587,19 @@ private struct StripToggle: View {
     }
 }
 
-/// 面板右侧「Agent 提醒」总开关：橙(Claude)→蓝(Codex)双色描边胶囊。
-/// 点亮 = 开启 Agent 完成光晕；熄灭 = 全局静音（关闭时正亮着的光晕也会随之
-/// 熄灭——由 GlowController 监听 glowEnabled 变更统一处理）。
-private struct AgentReminderToggle: View {
-    @EnvironmentObject var settings: SettingsStore
-    @EnvironmentObject var vm: NotchViewModel
-
-    @State private var hovering = false
-    @State private var breathing = false
-
-    private var on: Bool { settings.glowEnabled }
-    /// 只在「开启 且 面板展开」时呼吸——收起态看不见却常驻，无限动画会持续标脏
-    /// 整棵面板视图树、每帧重新布局（曾导致空闲 CPU 30%+）；收起即停
-    private var shouldBreathe: Bool { on && vm.isExpanded }
-
-    /// 开启时描边在 0.45↔1 之间呼吸；关闭时恒定（灰描边不呼吸）
-    private var strokeOpacity: Double {
-        guard on else { return 1 }
-        return breathing ? 1 : 0.45
-    }
-
-    var body: some View {
-        Button {
-            settings.glowEnabled.toggle()
-        } label: {
-            Text("Agent 提醒")
-                .font(.system(size: 11, weight: .medium))
-                .foregroundColor(on ? .white : .white.opacity(hovering ? 0.6 : 0.4))
-                .padding(.horizontal, 12)
-                .frame(height: 26)
-                .background(Capsule().fill(Color.white.opacity(hovering ? 0.08 : 0.04)))
-                .overlay(
-                    Capsule()
-                        .strokeBorder(borderStyle, lineWidth: 1.5)
-                        .opacity(strokeOpacity)
-                        .animation(shouldBreathe
-                            ? .easeInOut(duration: max(settings.glowBreathPeriod, 0.6) / 2).repeatForever(autoreverses: true)
-                            : .easeInOut(duration: 0.2), value: breathing)
-                )
-                .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .onHover { hovering = $0 }
-        .onAppear { breathing = shouldBreathe }
-        .onChange(of: shouldBreathe) { _, v in breathing = v }   // 展开/收起、开关切换时启停呼吸
-        .help(on ? "Agent 完成提醒：开启（点击全局静音）"
-                 : "Agent 完成提醒：已静音（点击恢复）")
-    }
-
-    /// 开：用真实光晕色做左橙右蓝渐变描边；关：中性灰描边
-    private var borderStyle: AnyShapeStyle {
-        guard on else { return AnyShapeStyle(Color.white.opacity(0.18)) }
-        return AnyShapeStyle(LinearGradient(
-            colors: [Color(hex: settings.glowClaudeColorHex),
-                     Color(hex: settings.glowCodexColorHex)],
-            startPoint: .leading, endPoint: .trailing))
-    }
-}
-
-/// 深浅色滑动开关：太阳/月亮固定两端，高亮滑块弹簧动画滑向当前侧，
-/// 点击任意位置切换（首次使用需授权自动化）
-private struct AppearanceSlider: View {
+/// 深浅色切换：与右侧其它按钮同尺寸的单个图标（大梁老师 2026-12-12 定方案 B），
+/// 图标显示当前外观（太阳 = 浅色、月亮 = 深色），点一下切到另一侧（首次使用需授权自动化）
+private struct AppearanceToggle: View {
     @EnvironmentObject var quickActions: QuickActionsStore
-
-    @State private var hovering = false
 
     private var isDark: Bool { quickActions.isEffectivelyDark }
 
     var body: some View {
-        Button {
-            withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) {
-                quickActions.setAppearance(isDark ? .light : .dark)
-            }
-        } label: {
-            ZStack(alignment: isDark ? .trailing : .leading) {
-                // 滑块
-                Capsule()
-                    .fill(Color.white.opacity(hovering ? 0.25 : 0.18))
-                    .frame(width: 30, height: 22)
-                // 两端图标
-                HStack(spacing: 0) {
-                    Image(systemName: "sun.max")
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundColor(.white.opacity(isDark ? 0.45 : 1))
-                        .frame(width: 30, height: 22)
-                    Image(systemName: "moon")
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundColor(.white.opacity(isDark ? 1 : 0.45))
-                        .frame(width: 30, height: 22)
-                }
-            }
-            .padding(2)
-            .background(Capsule().fill(Color.white.opacity(0.06)))
-            .contentShape(Capsule())
+        StripButton(icon: isDark ? "moon" : "sun.max",
+                    help: isDark ? "系统外观：深色（点击切换整个 macOS 为浅色）"
+                                 : "系统外观：浅色（点击切换整个 macOS 为深色）") {
+            quickActions.setAppearance(isDark ? .light : .dark)
         }
-        .buttonStyle(.plain)
-        .onHover { hovering = $0 }
-        .help(isDark ? "系统外观：深色（点击切换整个 macOS 为浅色）" : "系统外观：浅色（点击切换整个 macOS 为深色）")
     }
 }
 

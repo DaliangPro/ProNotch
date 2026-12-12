@@ -677,4 +677,49 @@ final class GlowHookInstallerConfigTests: XCTestCase {
         let mode = (try fm.attributesOfItem(atPath: path))[.posixPermissions] as? Int
         XCTAssertEqual(mode, 0o600, "写完不能把用户收紧过的权限放开")
     }
+
+    // MARK: - Antigravity（~/.gemini/config/hooks.json 命名钩子组）
+
+    private var orcaGroup: String {
+        #"{"orca-status":{"Stop":[{"type":"command","command":"/bin/sh -c 'echo /a/b'","timeout":10}]}}"#
+    }
+
+    func testAntigravity安装与卸载_只动自己的组且不转义斜杠() throws {
+        try write(orcaGroup, to: paths.antigravityHooks)
+        XCTAssertTrue(GlowHookInstaller.setInstalled(.antigravity, true, paths: paths))
+        XCTAssertTrue(GlowHookInstaller.isInstalled(.antigravity, paths: paths))
+        let installed = read(paths.antigravityHooks)
+        XCTAssertTrue(installed.contains("orca-status"), "别家的钩子组必须原样保留")
+        XCTAssertTrue(installed.contains("echo /a/b"), "斜杠不能被转义成 \\/")
+        let root = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(installed.utf8)) as? [String: Any])
+        let ours = try XCTUnwrap(root["pronotch"] as? [String: Any])
+        XCTAssertEqual(Set(ours.keys), ["Stop", "UserPromptSubmit", "PreInvocation"])
+        let script = read(paths.antigravityScript)
+        XCTAssertTrue(script.contains("source=antigravity"))
+        XCTAssertTrue(script.contains(#"printf '{"decision":""}\n'"#), "Stop 钩子要先交 JSON 回执")
+        XCTAssertTrue(script.contains(#""conversationId""#), "会话键取驼峰的 conversationId")
+
+        XCTAssertTrue(GlowHookInstaller.setInstalled(.antigravity, false, paths: paths))
+        XCTAssertFalse(GlowHookInstaller.isInstalled(.antigravity, paths: paths))
+        let after = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(read(paths.antigravityHooks).utf8)) as? [String: Any])
+        XCTAssertNil(after["pronotch"])
+        XCTAssertNotNil(after["orca-status"])
+        XCTAssertFalse(fm.fileExists(atPath: paths.antigravityScript))
+    }
+
+    func testAntigravity配置读不懂时拒绝写入() throws {
+        try write("{ 这不是 JSON", to: paths.antigravityHooks)
+        XCTAssertFalse(GlowHookInstaller.setInstalled(.antigravity, true, paths: paths))
+        XCTAssertEqual(read(paths.antigravityHooks), "{ 这不是 JSON", "读不懂的文件一个字节都不能动")
+    }
+
+    func testAntigravity没有hooks文件时新建() throws {
+        try fm.createDirectory(atPath: root + "/.gemini", withIntermediateDirectories: true)
+        XCTAssertTrue(GlowHookInstaller.setInstalled(.antigravity, true, paths: paths))
+        XCTAssertTrue(GlowHookInstaller.isInstalled(.antigravity, paths: paths))
+    }
+
+    func testAntigravity未安装时不接入() {
+        XCTAssertFalse(GlowHookInstaller.setInstalled(.antigravity, true, paths: paths), "~/.gemini 不存在就不该凭空建")
+    }
 }

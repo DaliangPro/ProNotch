@@ -108,7 +108,6 @@ final class AgentCompletionCardTests: XCTestCase {
             ZStack(alignment: .top) { AgentCompletionCardView() }
                 .environmentObject(vm)
                 .environmentObject(store)
-                .environmentObject(AgentSessionsStore())
                 // 必须 .top：卡是从屏幕顶边的刘海长出来的，默认居中会让整卡下移一半
                 .frame(width: size.width, height: size.height, alignment: .top))
         let hosting = NSHostingView(rootView: root)

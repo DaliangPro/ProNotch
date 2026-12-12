@@ -1,9 +1,9 @@
 import XCTest
 @testable import ProNotch
 
-/// 两个 Store 的刷新代际与迟到结果隔离。
+/// 额度 Store 的刷新代际与迟到结果隔离。
 ///
-/// 病灶：额度刷新与会话扫描都是「主线程发起 → 后台扫几百 MB 文件 → 回主线程写 UI」。
+/// 病灶：额度刷新是「主线程发起 → 后台扫几百 MB 文件 → 回主线程写 UI」。
 /// 后台那段要几百毫秒到几秒，期间用户完全来得及在设置里取消勾选某家。
 /// 原实现回来时无条件写入，于是刚取消的家又被填回界面；
 /// 而 `guard !refreshing else { return }` 又让「勾选变更后立即重拉」这条强制刷新
@@ -132,79 +132,12 @@ final class StoreRefreshGenerationTests: XCTestCase {
         XCTAssertNil(store.claude, "已取消那轮的结果不得落地")
     }
 
-    // MARK: - AgentSessionsStore
-
-    func test会话扫描_取消勾选后旧结果不得列回来() async {
-        setEnabled([.claude, .codex])
-        let scanner = ScriptedSessionScanner([
-            [session("a", .claude), session("b", .codex)],
-            [session("a", .claude)],
-        ])
-        let store = AgentSessionsStore(scanner: scanner)
-
-        store.refresh(force: true)
-        await waitUntil("扫描在途") { store.refreshing }
-
-        setEnabled([.claude])
-        store.applyAgentSelection()
-
-        await scanner.release()
-        await scanner.release()
-        await waitUntil("全部收尾") { !store.refreshing }
-
-        XCTAssertTrue(store.sessions.allSatisfy { $0.source == .claude },
-                      "已取消勾选的 Codex 会话不得留在监控台：\(store.sessions.map(\.id))")
-    }
-
-    func test会话扫描_扫描中再次强制刷新不被吞掉() async {
-        setEnabled([.claude])
-        let scanner = ScriptedSessionScanner([
-            [session("旧", .claude)],
-            [session("新", .claude)],
-        ])
-        let store = AgentSessionsStore(scanner: scanner)
-
-        store.refresh(force: true)
-        await waitUntil("扫描在途") { store.refreshing }
-        store.refresh(force: true)   // hook 事件走的正是这条路
-
-        await scanner.release()
-        await waitUntil("第二轮启动") { await scanner.callCount >= 2 }
-        await scanner.release()
-        await waitUntil("全部收尾") { !store.refreshing }
-
-        let calls = await scanner.callCount
-        XCTAssertEqual(calls, 2)
-        XCTAssertEqual(store.sessions.first?.id, "新")
-    }
-
-    func test会话扫描_取消后refreshing复位() async {
-        setEnabled([.claude])
-        let scanner = ScriptedSessionScanner([[session("a", .claude)]])
-        let store = AgentSessionsStore(scanner: scanner)
-
-        store.refresh(force: true)
-        await waitUntil("扫描在途") { store.refreshing }
-        store.cancelRefresh()
-        XCTAssertFalse(store.refreshing)
-
-        await scanner.release()
-        try? await Task.sleep(nanoseconds: 20_000_000)
-        XCTAssertFalse(store.refreshing)
-        XCTAssertTrue(store.sessions.isEmpty, "已取消那轮的结果不得落地")
-    }
-
     // MARK: - 夹具
 
     private func quota(_ plan: String) -> ServiceQuota {
         var q = ServiceQuota()
         q.plan = plan
         return q
-    }
-
-    private func session(_ id: String, _ source: AgentKind) -> AgentSession {
-        AgentSession(id: id, source: source, projectPath: "/tmp/\(id)", model: nil,
-                     lastActivity: Date(), lastMessage: nil, title: nil, state: .idle)
     }
 }
 
@@ -228,37 +161,6 @@ actor ScriptedUsageLoader: UsageLoading {
     }
 
     /// 放行一次。若 load 还没进来就先记账，避免测试要精确掐时序
-    func release() {
-        if waiters.isEmpty { credits += 1; return }
-        waiters.removeFirst().resume()
-    }
-
-    private func hold() async {
-        if credits > 0 { credits -= 1; return }
-        await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in
-            waiters.append(c)
-        }
-    }
-}
-
-/// 可控延迟的会话扫描器，用法同上
-actor ScriptedSessionScanner: AgentSessionScanning {
-    private var queue: [[AgentSession]]
-    private var waiters: [CheckedContinuation<Void, Never>] = []
-    private var credits = 0
-    private(set) var seenEnabled: [Set<AgentKind>] = []
-
-    init(_ queue: [[AgentSession]]) { self.queue = queue }
-
-    var callCount: Int { seenEnabled.count }
-
-    func scan(enabled: Set<AgentKind>) async -> [AgentSession] {
-        seenEnabled.append(enabled)
-        let result = queue.isEmpty ? [] : queue.removeFirst()
-        await hold()
-        return result
-    }
-
     func release() {
         if waiters.isEmpty { credits += 1; return }
         waiters.removeFirst().resume()

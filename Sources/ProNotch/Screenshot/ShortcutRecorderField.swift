@@ -24,10 +24,10 @@ struct ShortcutRecorderField: View {
                         .foregroundColor(recording ? SettingsTheme.accent : SettingsTheme.text)
                         .frame(minWidth: 92)
                         .padding(.horizontal, 12).padding(.vertical, 5)
+                        // 靠底色表示可点 / 录制中，不描边（整个界面不用线条分区）
                         .background(
                             RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                .strokeBorder(recording ? SettingsTheme.accent.opacity(0.8) : Color.white.opacity(0.2),
-                                              lineWidth: 1)
+                                .fill(recording ? SettingsTheme.accent.opacity(0.22) : Color.white.opacity(0.08))
                         )
                         .contentShape(Rectangle())
                 }

@@ -37,6 +37,7 @@ final class HookCallbackAuthenticationTests: XCTestCase {
         try fm.createDirectory(atPath: root + "/.codex", withIntermediateDirectories: true)
         try fm.createDirectory(atPath: root + "/.kimi-code", withIntermediateDirectories: true)
         try fm.createDirectory(atPath: root + "/.grok", withIntermediateDirectories: true)
+        try fm.createDirectory(atPath: root + "/.gemini", withIntermediateDirectories: true)
         try "".write(toFile: paths.kimiConfig, atomically: true, encoding: .utf8)
         try "model = \"gpt-5\"\n".write(toFile: paths.codexConfig, atomically: true, encoding: .utf8)
     }
@@ -160,9 +161,9 @@ final class HookCallbackAuthenticationTests: XCTestCase {
         XCTAssertNil(GlowHookToken.current(paths), "空白内容不能被当成一枚合法令牌")
     }
 
-    // MARK: - 四家脚本都带令牌
+    // MARK: - 各家脚本都带令牌
 
-    func test四家脚本的URL都带上当前令牌() throws {
+    func test各家脚本的URL都带上当前令牌() throws {
         try prepareAgentHomes()
         for kind in AgentKind.allCases where kind.supportsGlow {
             XCTAssertTrue(GlowHookInstaller.setInstalled(kind, true, paths: paths),
@@ -170,7 +171,8 @@ final class HookCallbackAuthenticationTests: XCTestCase {
         }
         let token = try XCTUnwrap(GlowHookToken.current(paths))
 
-        for script in [paths.claudeScript, paths.kimiScript, paths.grokScript, paths.codexScript] {
+        for script in [paths.claudeScript, paths.kimiScript, paths.grokScript, paths.codexScript,
+                       paths.antigravityScript] {
             let text = read(script)
             XCTAssertTrue(text.contains("token=\(token)"),
                           "\((script as NSString).lastPathComponent) 没带令牌")

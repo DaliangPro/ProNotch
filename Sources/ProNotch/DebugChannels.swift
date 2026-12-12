@@ -298,8 +298,7 @@ extension AppDelegate {
         let size = vm.expandedShapeSize
         let guide = 20 + ExpandedContentView.pageHInset
         let pages: [(NotchViewModel.Tab, String)] = [(.launcher, "launcher"), (.chat, "chat"),
-                                                     (.usage, "usage"), (.agent, "agent"),
-                                                     (.widgets, "widgets")]
+                                                     (.usage, "usage"), (.widgets, "widgets")]
         var index = 0
         // 收起态渲染：黑形状在灰底上才看得见，独立 vm（不展开）跑真实容器视图
         func renderCollapsed() {
@@ -413,17 +412,15 @@ extension AppDelegate {
         renderNext()
     }
 
-    /// 菜单栏额度面板（`-snapshotUsagePanel [-usageTab <序号>]`，默认第 1 页即 Claude）：
+    /// 菜单栏额度面板（`-snapshotUsagePanel [-usageLight]`，默认深色，加 -usageLight 渲浅色）：
     /// 用演示数据渲染，核对额度窗口的排布。
     /// 这个面板平时只能点出来看，而点出来就没法截图核对
     func snapshotUsagePanel(store: UsageStore, settings: SettingsStore) {
         store.preview(Self.demoQuota())
-        let args = CommandLine.arguments
-        let tab = args.firstIndex(of: "-usageTab")
-            .flatMap { args.indices.contains($0 + 1) ? Int(args[$0 + 1]) : nil } ?? 1
-        let root = UsageMenuView(store: store, settings: settings, initialTab: tab)
+        let light = CommandLine.arguments.contains("-usageLight")
+        let root = UsageMenuView(store: store, settings: settings)
         let hosting = NSHostingView(rootView: root)
-        hosting.appearance = NSAppearance(named: .darkAqua)
+        hosting.appearance = NSAppearance(named: light ? .aqua : .darkAqua)
         hosting.frame = NSRect(origin: .zero, size: hosting.fittingSize)
         let win = NSWindow(contentRect: hosting.frame, styleMask: .borderless,
                            backing: .buffered, defer: false)
@@ -434,7 +431,7 @@ extension AppDelegate {
             if let rep = hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds) {
                 hosting.cacheDisplay(in: hosting.bounds, to: rep)
                 if let data = rep.representation(using: .png, properties: [:]) {
-                    try? data.write(to: URL(fileURLWithPath: "/tmp/pronotch-usage-panel.png"))
+                    try? data.write(to: URL(fileURLWithPath: light ? "/tmp/pronotch-usage-panel-light.png" : "/tmp/pronotch-usage-panel.png"))
                     AppLog.debugTools.debug("额度面板快照已保存")
                 }
             }
@@ -466,7 +463,14 @@ extension AppDelegate {
         var kimi = ServiceQuota(plan: "Allegretto", primary: w(0, 300, 3),
                                 secondary: w(39, 10080, 20), dataAt: Date())
         kimi.topTasks = tasks([("Kimi 会话", 20), ("资料整理", 9)])
-        return UsageSnapshot(codex: codex, claude: claude, grok: grok, kimi: kimi)
+        // Antigravity：两个模型组各一对 5 小时窗 + 周窗（形状照 2026-12-12 agy usage --json 实测）
+        func g(_ pct: Double, _ minutes: Int, _ hours: Double, _ group: String) -> QuotaWindow {
+            var x = w(pct, minutes, hours); x.group = group; return x
+        }
+        var antigravity = ServiceQuota(primary: g(19, 300, 1.7, "Gemini"),
+                                       secondary: g(26, 10080, 13.7, "Gemini"), dataAt: Date())
+        antigravity.scopedWindows = [g(0, 300, 5, "Claude"), g(19, 10080, 111, "Claude")]
+        return UsageSnapshot(codex: codex, claude: claude, grok: grok, kimi: kimi, antigravity: antigravity)
     }
 
     /// `-notchHUD` 的档位表：档位名 → 要摆上去的那一帧

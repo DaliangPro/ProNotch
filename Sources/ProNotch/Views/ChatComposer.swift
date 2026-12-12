@@ -92,8 +92,6 @@ enum ChatComposer {
                     .aspectRatio(contentMode: .fill)
                     .frame(width: thumbSize.width, height: thumbSize.height)
                     .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: corner, style: .continuous)
-                        .strokeBorder(ChatWindowPalette.border, lineWidth: 0.5))
                 if compact {
                     Text("已附截图").font(.system(size: 10))
                         .foregroundColor(.white.opacity(0.5))
