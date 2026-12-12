@@ -23,8 +23,8 @@ enum ScreenshotOCR {
         var box: CGRect
     }
 
-    /// 执行一次识别请求。默认交给 Vision；测试注入以模拟进程内失败
-    typealias Runner = (VNRecognizeTextRequest, CGImage) throws -> Void
+    /// 一次完整的进程内识别。默认按系统挑引擎（见 `recognize`）；测试注入以模拟进程内失败
+    typealias Engine = (CGImage) throws -> [Line]
     /// 进程外识别。默认起子进程；测试注入
     typealias Isolated = (CGImage) throws -> [Line]
 
@@ -32,16 +32,12 @@ enum ScreenshotOCR {
     /// 子进程超时：冷编译实测 17~35 秒，留足余量；卡死则杀掉，按「没识别到」处理
     static let helperTimeout: TimeInterval = 60
 
-    static let defaultRunner: Runner = { request, image in
-        try VNImageRequestHandler(cgImage: image, options: [:]).perform([request])
-    }
-
     /// 识别结果（未排序）。进程内失败则换子进程重做；都失败返回空并记日志。会阻塞，别在主线程调
-    static func lines(in image: CGImage, runner: Runner = defaultRunner,
+    static func lines(in image: CGImage, engine: Engine = { try recognize($0) },
                       isolated: Isolated = { try recognizeInHelper($0) }) -> [Line] {
         let start = Date()
         do {
-            let result = try recognize(image, runner: runner)
+            let result = try engine(image)
             logIfSlow(start, "进程内")
             return result
         } catch {
@@ -58,9 +54,43 @@ enum ScreenshotOCR {
         }
     }
 
-    /// 进程内识别一次（子进程里跑的也是它）
-    static func recognize(_ image: CGImage, runner: Runner = defaultRunner) throws -> [Line] {
-        let request = makeRequest()
+    /// 进程内识别一次（子进程里跑的也是它）。macOS 26 起走「文档识别」，更早的系统走老的文字识别。
+    ///
+    /// 换引擎的依据（2026-12-11 大梁老师反馈「艺术字、漫画字识别不出来」，同图对比实测）：
+    /// 老的 VNRecognizeTextRequest 对竖排日文（漫画对白）一个字都认不出，白字黑边的拟声词「ドドドド」
+    /// 也是空，噪点底上的彩字认成乱码；RecognizeDocumentsRequest 这些全部认对，横排中英日与花体英文
+    /// 两者持平，耗时同为 0.1 秒级。
+    static func recognize(_ image: CGImage) throws -> [Line] {
+        if #available(macOS 26.0, *) { return try recognizeDocument(image) }
+        return try recognizeLegacy(image)
+    }
+
+    @available(macOS 26.0, *)
+    static func recognizeDocument(_ image: CGImage) throws -> [Line] {
+        var request = RecognizeDocumentsRequest()
+        // 语言表必须给：默认配置下同一行里的中英混排，中文会被认成乱码（"你好世界"→"1547157"，实测）；
+        // 自动检测保持开着，关掉后韩文整行认不出（实测）
+        request.textRecognitionOptions.automaticallyDetectLanguage = true
+        request.textRecognitionOptions.recognitionLanguages = ["zh-Hans", "en-US", "ja-JP", "ko-KR"]
+            .map { Locale.Language(identifier: $0) }
+        request.textRecognitionOptions.useLanguageCorrection = true
+        let configured = request
+        let documents = try waitForAsync { try await configured.perform(on: image) }
+        return documents.flatMap { $0.document.text.lines }.compactMap { line in
+            let t = line.transcript.trimmingCharacters(in: .whitespacesAndNewlines)
+            return t.isEmpty ? nil : Line(text: t, box: line.boundingBox.cgRect)
+        }
+    }
+
+    static func recognizeLegacy(_ image: CGImage, runner: (VNRecognizeTextRequest, CGImage) throws -> Void = {
+        try VNImageRequestHandler(cgImage: $1, options: [:]).perform([$0])
+    }) throws -> [Line] {
+        let request = VNRecognizeTextRequest()
+        request.recognitionLevel = .accurate
+        // 自动语言检测：日/韩/俄等非中英文字也能识别（翻译日文截图的前提）；语言表仅作偏好提示
+        request.automaticallyDetectsLanguage = true
+        request.recognitionLanguages = ["zh-Hans", "en-US", "ja-JP", "ko-KR"]
+        request.usesLanguageCorrection = true
         try runner(request, image)
         return (request.results ?? []).compactMap { o in
             guard let t = o.topCandidates(1).first?.string, !t.isEmpty else { return nil }
@@ -68,15 +98,15 @@ enum ScreenshotOCR {
         }
     }
 
-    /// 统一的请求配置
-    static func makeRequest() -> VNRecognizeTextRequest {
-        let request = VNRecognizeTextRequest()
-        request.recognitionLevel = .accurate
-        // 自动语言检测：日/韩/俄等非中英文字也能识别（翻译日文截图的前提）；语言表仅作偏好提示
-        request.automaticallyDetectsLanguage = true
-        request.recognitionLanguages = ["zh-Hans", "en-US", "ja-JP", "ko-KR"]
-        request.usesLanguageCorrection = true
-        return request
+    /// 在同步调用点等一个 async 结果。调用方本就在后台线程（或子进程里），阻塞它没有代价
+    private static func waitForAsync<T>(_ work: @escaping @Sendable () async throws -> T) throws -> T {
+        let box = AsyncResultBox<T>(), done = DispatchSemaphore(value: 0)
+        Task.detached(priority: .userInitiated) {
+            do { box.result = .success(try await work()) } catch { box.result = .failure(error) }
+            done.signal()
+        }
+        done.wait()
+        return try box.result!.get()
     }
 
     /// 冷编译这类长耗时留个底：用户说「翻译慢」时先看是不是卡在识别上
@@ -143,4 +173,9 @@ enum ScreenshotOCR {
     private static func err(_ m: String) -> NSError {
         NSError(domain: "ScreenshotOCR", code: 0, userInfo: [NSLocalizedDescriptionKey: m])
     }
+}
+
+/// `waitForAsync` 的结果暂存：写在后台任务、信号量放行后才读，不会并发访问
+private final class AsyncResultBox<T>: @unchecked Sendable {
+    var result: Result<T, Error>?
 }
