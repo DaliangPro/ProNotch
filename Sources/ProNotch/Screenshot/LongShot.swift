@@ -384,7 +384,7 @@ struct LongShotDirectionBar: View {
         }
         .padding(.horizontal, 18).padding(.vertical, 14)
         .background(ToolbarChrome.panel(0.9), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(ToolbarChrome.mono(0.12), lineWidth: 0.5))
+        .chromeEdge(12, light: 0.12)
         .fixedSize()
     }
     private func dirButton(_ title: String, _ icon: String, action: @escaping () -> Void) -> some View {
@@ -396,7 +396,7 @@ struct LongShotDirectionBar: View {
             .foregroundColor(ToolbarChrome.mono(1))
             .frame(width: 80, height: 64)
             .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(ToolbarChrome.mono(0.13)))
-            .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(ToolbarChrome.mono(0.18)))
+            .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(ToolbarChrome.edge(0.18)))
         }.buttonStyle(.plain)
     }
 }
@@ -424,7 +424,7 @@ struct LongShotResultBar: View {
                 Image(nsImage: preview).resizable().interpolation(.high)
                     .frame(width: size.width, height: size.height)
                     .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(ToolbarChrome.mono(0.14)))
+                    .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(ToolbarChrome.edge(0.14)))
                     .contentShape(Rectangle())
                     .onTapGesture(count: 2) { onInspect() }   // 双击放大检查，确认成不成再决定保存
                     .help("双击放大查看")
@@ -450,7 +450,7 @@ struct LongShotResultBar: View {
         }
         .padding(.horizontal, 12).padding(.vertical, 10)
         .background(ToolbarChrome.panel(0.9), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(ToolbarChrome.mono(0.12), lineWidth: 0.5))
+        .chromeEdge(12, light: 0.12)
         .fixedSize()
     }
 }
@@ -497,7 +497,7 @@ struct LongShotControlBar: View {
                 }
             }
             .frame(width: 54, height: 124)
-            .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(ToolbarChrome.mono(0.15)))
+            .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(ToolbarChrome.edge(0.15)))
             .contentShape(Rectangle())
             .onTapGesture(count: 2) { onInspect() }   // 双击放大检查拼接质量
             .help("双击放大查看")
@@ -525,7 +525,7 @@ struct LongShotControlBar: View {
         }
         .padding(.horizontal, 12).padding(.vertical, 10)
         .background(ToolbarChrome.panel(0.9), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(ToolbarChrome.mono(0.12), lineWidth: 0.5))
+        .chromeEdge(11, light: 0.12)
         .fixedSize()
     }
 }
@@ -560,6 +560,6 @@ struct LongShotInspector: View {
             }
         }
         .background(ToolbarChrome.panel(0.94), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(ToolbarChrome.mono(0.14), lineWidth: 0.5))
+        .chromeEdge(12, light: 0.14)
     }
 }

@@ -6,8 +6,10 @@ import SwiftUI
 enum ToolbarChrome {
     static var dark: Bool { NSApp.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) != .aqua }
     static var panelBG: Color { dark ? Color.black.opacity(0.88) : Color.white }
-    // 深色描边 0.12 → 0.30：纯黑截图背景下 0.12 几乎隐形，工具栏边缘看不出来（大梁老师反馈）
+    /// 色块圆点的细圈（浅色色块落在同色底上也分得出）
     static var hairline: Color { dark ? Color.white.opacity(0.30) : Color.black.opacity(0.14) }
+    /// 浮层内元素的细描边：深色不描边（靠底色深浅分），浅色保留
+    static func edge(_ o: Double) -> Color { dark ? .clear : Color.black.opacity(o) }
     static var separator: Color { dark ? Color.white.opacity(0.15) : Color.black.opacity(0.14) }
     static var accent: Color { .cyan }
     static var strong: Color { dark ? Color.white : Color.black.opacity(0.8) }
@@ -22,6 +24,16 @@ enum ToolbarChrome {
     static func mono(_ o: Double) -> Color { dark ? Color.white.opacity(o) : Color.black.opacity(o) }
     /// 面板实底（深=近黑半透明、浅=纯白不透明，不透出底下截图）
     static func panel(_ o: Double = 0.9) -> Color { dark ? Color.black.opacity(o) : Color.white }
+}
+
+extension View {
+    /// 截图浮层的外缘：深色不描边、用投影浮起（大梁老师 2026-12-13 定）；
+    /// 浅色保留细描边——白底浮层落在白页面上，没有边就融成一片
+    func chromeEdge(_ radius: CGFloat, light: Double = 0.14) -> some View {
+        overlay(RoundedRectangle(cornerRadius: radius, style: .continuous)
+            .strokeBorder(ToolbarChrome.edge(light), lineWidth: 0.5))
+            .shadow(color: .black.opacity(ToolbarChrome.dark ? 0.5 : 0), radius: 10, y: 3)
+    }
 }
 
 /// 比例子选项面板：自由 / 1:1 / 4:3 / 3:2 / 16:9。作用对象是**截图选区本身**，
@@ -48,7 +60,7 @@ struct RatioOptionsBar: View {
         }
         .padding(.horizontal, 13).padding(.vertical, 7)
         .background(ToolbarChrome.panelBG, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(ToolbarChrome.hairline, lineWidth: 0.5)).fixedSize()
+        .chromeEdge(11).fixedSize()
     }
 }
 
@@ -89,7 +101,7 @@ struct BoxOptionsBar: View {
         }
         .padding(.horizontal, 13).padding(.vertical, 7)
         .background(ToolbarChrome.panelBG, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(ToolbarChrome.hairline, lineWidth: 0.5))
+        .chromeEdge(11)
         .fixedSize()
     }
 
@@ -149,7 +161,7 @@ struct HighlightOptionsBar: View {
         }
         .padding(.horizontal, 13).padding(.vertical, 7)
         .background(ToolbarChrome.panelBG, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(ToolbarChrome.hairline, lineWidth: 0.5))
+        .chromeEdge(11)
         .fixedSize()
     }
     private func btn(_ name: String, _ s: BoxShape) -> some View {
@@ -192,7 +204,7 @@ struct TextOptionsBar: View {
         }
         .padding(.horizontal, 13).padding(.vertical, 7)
         .background(ToolbarChrome.panelBG, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(ToolbarChrome.hairline, lineWidth: 0.5)).fixedSize()
+        .chromeEdge(11).fixedSize()
     }
 }
 
@@ -223,7 +235,7 @@ struct PenOptionsBar: View {
         }
         .padding(.horizontal, 13).padding(.vertical, 7)
         .background(ToolbarChrome.panelBG, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(ToolbarChrome.hairline, lineWidth: 0.5)).fixedSize()
+        .chromeEdge(11).fixedSize()
     }
 }
 
@@ -243,7 +255,7 @@ struct ColorOptionsBar: View {
         }
         .padding(.horizontal, 13).padding(.vertical, 7)
         .background(ToolbarChrome.panelBG, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(ToolbarChrome.hairline, lineWidth: 0.5)).fixedSize()
+        .chromeEdge(11).fixedSize()
     }
 }
 
@@ -304,7 +316,7 @@ struct MosaicOptionsBar: View {
         }
         .padding(.horizontal, 13).padding(.vertical, 7)
         .background(ToolbarChrome.panelBG, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(ToolbarChrome.hairline, lineWidth: 0.5)).fixedSize()
+        .chromeEdge(11).fixedSize()
     }
     private func modeBtn(_ icon: String, active: Bool, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
@@ -375,7 +387,7 @@ struct WatermarkOptionsBar: View {
         }
         .padding(.horizontal, 13).padding(.vertical, 7)
         .background(ToolbarChrome.panelBG, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(ToolbarChrome.hairline, lineWidth: 0.5)).fixedSize()
+        .chromeEdge(11).fixedSize()
     }
 }
 
@@ -453,7 +465,7 @@ private struct ToolbarIconButton<Content: View>: View {
                     .fixedSize()
                     .padding(.horizontal, 9).padding(.vertical, 5)
                     .background(ToolbarChrome.panel(0.92), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(ToolbarChrome.mono(0.12), lineWidth: 0.5))
+                    .chromeEdge(7, light: 0.12)
                     .offset(y: 46)   // 从按钮顶边下推到工具栏下方约 8pt
                     .allowsHitTesting(false)
                     .transition(.opacity)
@@ -536,7 +548,7 @@ struct ScreenshotToolbar: View {
         }
         .padding(.vertical, 7).padding(.horizontal, 9)
         .background(ToolbarChrome.panelBG, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(ToolbarChrome.hairline, lineWidth: 0.5))
+        .chromeEdge(11)
         .fixedSize()
     }
 
@@ -647,6 +659,6 @@ struct OCRResultPanel: View {
         .padding(16)
         .frame(width: 432)
         .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(ToolbarChrome.panel(0.92)))
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(ToolbarChrome.mono(0.12), lineWidth: 0.5))
+        .chromeEdge(14, light: 0.12)
     }
 }

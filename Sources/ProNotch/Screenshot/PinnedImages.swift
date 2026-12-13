@@ -103,7 +103,7 @@ private final class PinPanel: NSPanel {
     @objc private func closeAllFromMenu() { onCloseAll() }
 }
 
-/// 贴图内容视图：高质量绘制 + 细描边圆角；承接双击/滚轮/右键
+/// 贴图内容视图：高质量绘制 + 圆角（浅色带细描边）；承接双击/滚轮/右键
 private final class PinContentView: NSView {
     private let image: NSImage
     var onDoubleClick: (() -> Void)?
@@ -116,10 +116,11 @@ private final class PinContentView: NSView {
         wantsLayer = true
         layer?.cornerRadius = 4
         layer?.masksToBounds = true
-        layer?.borderWidth = 1
-        // 描边随系统深浅色（钉住那一刻）：深色白描边、浅色深描边，在各自背景上都看得清边界
-        layer?.borderColor = (ToolbarChrome.dark ? NSColor.white : NSColor.black)
-            .withAlphaComponent(0.35).cgColor
+        // 浅色加深描边勾边界；深色不描边，靠窗口投影浮起（钉住那一刻的系统深浅色）
+        if !ToolbarChrome.dark {
+            layer?.borderWidth = 1
+            layer?.borderColor = NSColor.black.withAlphaComponent(0.35).cgColor
+        }
     }
 
     required init?(coder: NSCoder) { nil }
