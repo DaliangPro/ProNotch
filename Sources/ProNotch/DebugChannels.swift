@@ -837,17 +837,21 @@ extension AppDelegate {
             .environmentObject(updateChecker)
             .environmentObject(weather)
             .environmentObject(snippets)
-        renderSnapshot(root, to: "/tmp/pronotch-settings-\(section.rawValue).png")
+        let light = args.contains("-light")
+        renderSnapshot(root, to: "/tmp/pronotch-settings-\(section.rawValue)\(light ? "-light" : "").png")
     }
 
     /// 把任意 SwiftUI 视图按自算尺寸离屏渲染成 PNG 后退出进程
     private func renderSnapshot(_ view: some View, to out: String) {
         let hosting = NSHostingView(rootView: view)
-        hosting.appearance = NSAppearance(named: .darkAqua)
+        // -light 拍浅色，默认深色（设置窗外观跟随系统，两色都要能核对）
+        let appearance = NSAppearance(named: CommandLine.arguments.contains("-light") ? .aqua : .darkAqua)
+        hosting.appearance = appearance
         hosting.frame = NSRect(origin: .zero, size: hosting.fittingSize)
         // 挂进离屏窗口：onAppear 与入场动画要有 window 才跑，否则渲出来是初始态
         let win = NSWindow(contentRect: hosting.frame, styleMask: .borderless,
                            backing: .buffered, defer: false)
+        win.appearance = appearance
         win.isReleasedWhenClosed = false
         win.contentView = hosting
         hosting.layoutSubtreeIfNeeded()

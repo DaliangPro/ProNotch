@@ -110,7 +110,6 @@ struct CityPicker: View {
         }
         .padding(SettingsRowMetrics.inset).frame(width: 380)
         .background(SettingsTheme.card)
-        .preferredColorScheme(.dark)
     }
 
     private func cell(_ zone: ClockZone) -> some View {

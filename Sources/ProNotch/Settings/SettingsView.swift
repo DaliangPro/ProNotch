@@ -42,7 +42,6 @@ struct SettingsView: View {
         .background(SettingsTheme.frame)
         .ignoresSafeArea()   // 标题栏透明：留白只由 topInset 决定，避免双重叠加
         .modifier(SizeModifier(snapshotHeight: snapshotHeight))
-        .preferredColorScheme(.dark)
         .onAppear(perform: applyPendingSection)
         .onChange(of: settings.pendingSection) { _, _ in applyPendingSection() }
     }

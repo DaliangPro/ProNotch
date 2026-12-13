@@ -559,14 +559,14 @@ struct ClipboardSwitcherView: View {
         Button(action: action) {
             Text(title)
                 .font(active ? DS.secondary.weight(.medium) : DS.secondary)
-                .foregroundColor(active ? .black : DS.fg.opacity(hoverSegment == title ? 0.85 : 0.6))
+                .foregroundColor(active ? DS.fg : DS.fg.opacity(hoverSegment == title ? 0.85 : 0.6))
                 .padding(.horizontal, 16).padding(.vertical, 4)
                 .background {
-                    // 选中段是白胶囊（深浅两色都是），浅色底上靠极柔投影浮起；
+                    // 选中段与设置窗分段控件同款：深色是提亮一档的灰胶囊，浅色是白胶囊靠极柔投影浮起；
                     // 全组共用一个几何体，切换时滑过去。悬停的另一段先垫一层淡底预告
                     if active {
-                        Capsule().fill(Color.white.opacity(0.92))
-                            .shadow(color: .black.opacity(0.12), radius: 2, y: 1)
+                        Capsule().fill(SettingsTheme.segmentOn)
+                            .shadow(color: SettingsTheme.segmentOnShadow, radius: 2, y: 1)
                             .matchedGeometryEffect(id: "activeSegment", in: segmentNS)
                     } else if hoverSegment == title {
                         Capsule().fill(DS.fg.opacity(0.08))

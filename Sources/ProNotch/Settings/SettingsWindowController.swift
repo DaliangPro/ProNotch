@@ -21,9 +21,8 @@ final class SettingsWindowController {
             newWindow.title = "ProNotch 设置"
             newWindow.titleVisibility = .hidden
             newWindow.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
-            // 透明标题栏，底色由内容视图提供（Claude 桌面端同款暖灰）
+            // 透明标题栏，底色由内容视图提供；外观不锁，跟随系统深浅色
             newWindow.titlebarAppearsTransparent = true
-            newWindow.appearance = NSAppearance(named: .darkAqua)
             newWindow.backgroundColor = .clear
             newWindow.isOpaque = false
             newWindow.isMovableByWindowBackground = true

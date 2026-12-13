@@ -191,7 +191,8 @@ struct SegmentedPicker<T: Hashable>: View {
                             // 同一个高亮块在选项之间滑动（matchedGeometryEffect），不是各画各的瞬跳
                             if on {
                                 RoundedRectangle(cornerRadius: 5, style: .continuous)
-                                    .fill(SettingsTheme.fillOn)
+                                    .fill(SettingsTheme.segmentOn)
+                                    .shadow(color: SettingsTheme.segmentOnShadow, radius: 1.5, y: 0.5)
                                     .matchedGeometryEffect(id: "selected", in: highlight)
                             }
                         }

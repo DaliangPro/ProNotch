@@ -8,8 +8,8 @@ import SwiftUI
 /// 强调色（开关、滑块、弹层主按钮、录快捷键）跟随系统强调色，不自定义；
 /// 自定义彩色只留错误/破坏性与连接正常两种。Agent 品牌点与颜色行是内容色，不算界面色。
 ///
-/// 设置窗锁深色；各色另备一份浅色值，给借用这套组件、外观跟随系统的地方
-///（剪贴板切换器里的「新增话术」弹层，2026-12-13）
+/// 每色一对深浅值，跟随系统外观（2026-12-13 起设置窗不再锁深色）。
+/// 浅色同剪贴板方案 A：白窗框上浮浅灰卡；刘海预览条是刘海本体的缩影，深浅都保持黑
 enum SettingsTheme {
     private static func dyn(_ dark: String, _ light: String) -> Color {
         let d = NSColor(Color(hex: dark)), l = NSColor(Color(hex: light))
@@ -45,6 +45,9 @@ enum SettingsTheme {
     static let sidebarHover = DS.fg.opacity(0.05)
     /// 选片 / 分段控件点亮
     static let fillOn = DS.fg.opacity(0.18)
+    /// 分段控件选中块：深色提亮一档；浅色是白块靠极柔投影浮起（系统分段控件同款）
+    static let segmentOn = DS.adaptive(dark: NSColor.white.withAlphaComponent(0.18), light: .white)
+    static let segmentOnShadow = DS.adaptive(dark: .clear, light: NSColor.black.withAlphaComponent(0.12))
     /// 磁贴点亮（磁贴直接落在窗口底上，比卡片里的选片再亮一点才看得出）
     static let tileOn = DS.fg.opacity(0.14)
     /// 未点亮
