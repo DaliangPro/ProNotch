@@ -12,33 +12,62 @@ import SwiftUI
 // - 深层内容折进弹层 / 条件显示，页面默认一屏放下
 
 /// 分组小标题：左缘与卡内行标题对齐（缩进一个行内边距）。上方多留 8 与上一组拉开，
-/// 下方收 8 贴近本组卡片——页面 VStack 的统一间距 14 不用逐页改
+/// 下方收 8 贴近本组卡片——页面 VStack 的统一间距 14 不用逐页改。
+/// 页面第一个元素传 first：顶上只留 2，小标题（26 高）的中线正好落在侧栏第一项（30 高）的中线上，
+/// 两边第一行文字齐平
 struct SectionLabel: View {
     let text: String
+    var first = false
     var body: some View {
-        Text(text).font(.system(size: 12, weight: .medium))
+        Text(text).font(SettingsFont.label)
             .foregroundColor(SettingsTheme.textMuted)
             .padding(.leading, SettingsRowMetrics.inset)
-            .padding(.top, 8).padding(.bottom, -8)
+            // 与带「+」按钮的标题行同高：有没有按钮，小标题到卡片的距离都一样
+            .frame(minHeight: SettingsRowMetrics.labelHeight)
+            .padding(.top, first ? Self.firstTop : 8).padding(.bottom, -8)
     }
+
+    /// (侧栏行高 30 − 小标题行高 26) / 2
+    static let firstTop: CGFloat = 2
+}
+
+/// 设置窗动效：开关、选片、磁贴改动引出的行增减，都用同一条弹簧，让卡片高度滑着变而不是瞬跳
+enum SettingsMotion {
+    static let slide = Animation.spring(response: 0.3, dampingFraction: 0.86)
 }
 
 enum SettingsRowMetrics {
     /// 行内容的左右内边距；卡外的小标题、说明、标题行按钮都按它缩进，与卡内文字对齐
     static let inset: CGFloat = 14
+    /// 行内容的上下内边距
+    static let vertical: CGFloat = 11
+    /// 行内容的最低高度（开关、分段控件的高度）：纯文字行也撑到这么高，所有行一样高（44）
+    static let contentHeight: CGFloat = 22
+    /// 分组小标题行的高度 = 标题行右侧圆形按钮（IconButton）的直径
+    static let labelHeight: CGFloat = 26
+}
+
+extension View {
+    /// 卡内一行的统一留白：标准行、警告行、滑块行、自绘行都走这里，行高一致
+    func settingsRowPadding() -> some View {
+        frame(minHeight: SettingsRowMetrics.contentHeight)
+            .padding(.horizontal, SettingsRowMetrics.inset)
+            .padding(.vertical, SettingsRowMetrics.vertical)
+    }
 }
 
 /// 小节标题 + 右侧操作（如「新增」「重新扫描」）
 struct SettingsSectionHeader<Trailing: View>: View {
     let text: String
+    var first = false
     @ViewBuilder var trailing: Trailing
     var body: some View {
         HStack {
-            SectionLabel(text: text)
+            SectionLabel(text: text, first: first)
             Spacer()
             trailing
                 .padding(.trailing, SettingsRowMetrics.inset)
-                .padding(.top, 8).padding(.bottom, -8)
+                .padding(.top, first ? SectionLabel.firstTop : 8).padding(.bottom, -8)
         }
     }
 }
@@ -47,18 +76,19 @@ struct SettingsSectionHeader<Trailing: View>: View {
 struct SettingsNote: View {
     let text: String
     var body: some View {
-        Text(text).font(.system(size: 12)).foregroundColor(SettingsTheme.textMuted)
+        Text(text).font(SettingsFont.caption).foregroundColor(SettingsTheme.textMuted)
             .fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, SettingsRowMetrics.inset)
     }
 }
 
-/// 卡片：一组相关功能，实色填充、无描边
+/// 卡片：一组相关功能，直接浮在窗框上——比窗框亮、带一点阴影，无描边
 struct SettingsCard<Content: View>: View {
     @ViewBuilder var content: Content
     var body: some View {
         VStack(spacing: 0) { content }
-            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(SettingsTheme.card))
+            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(SettingsTheme.surface)
+                .shadow(color: .black.opacity(0.35), radius: 6, y: 3))
     }
 }
 
@@ -88,9 +118,9 @@ struct SettingsRow<Trailing: View>: View {
                     .padding(.trailing, -2)
             }
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.system(size: 13)).foregroundColor(SettingsTheme.text).lineLimit(1)
+                Text(title).font(SettingsFont.body).foregroundColor(SettingsTheme.text).lineLimit(1)
                 if let subtitle {
-                    Text(subtitle).font(.system(size: 12)).foregroundColor(SettingsTheme.textMuted)
+                    Text(subtitle).font(SettingsFont.caption).foregroundColor(SettingsTheme.textMuted)
                         .lineLimit(subtitleLines)
                         .fixedSize(horizontal: false, vertical: subtitleLines == nil)
                 }
@@ -98,7 +128,7 @@ struct SettingsRow<Trailing: View>: View {
             Spacer(minLength: 8)
             trailing
         }
-        .padding(.horizontal, SettingsRowMetrics.inset).padding(.vertical, 11)
+        .settingsRowPadding()
     }
 }
 
@@ -109,12 +139,12 @@ struct WarningRow: View {
     var onAction: () -> Void = {}
     var body: some View {
         HStack(spacing: 12) {
-            Text(text).font(.system(size: 13)).foregroundColor(SettingsTheme.danger)
+            Text(text).font(SettingsFont.body).foregroundColor(SettingsTheme.danger)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 8)
             if let action { TextButton(title: action, action: onAction) }
         }
-        .padding(.horizontal, 14).padding(.vertical, 11)
+        .settingsRowPadding()
     }
 }
 
@@ -124,7 +154,7 @@ struct ThemedSwitch: View {
 
     var body: some View {
         Button {
-            withAnimation(.spring(response: 0.25, dampingFraction: 0.9)) { isOn.toggle() }
+            withAnimation(SettingsMotion.slide) { isOn.toggle() }
         } label: {
             ZStack(alignment: isOn ? .trailing : .leading) {
                 Capsule().fill(isOn ? SettingsTheme.accent : SettingsTheme.switchOff)
@@ -133,7 +163,7 @@ struct ThemedSwitch: View {
                     .shadow(color: .black.opacity(0.25), radius: 1, y: 0.5)
             }
             // 绑定的值从别处改（联动、面板按钮）也要滑过去，不能只靠点击那一下的 withAnimation
-            .animation(.spring(response: 0.25, dampingFraction: 0.9), value: isOn)
+            .animation(SettingsMotion.slide, value: isOn)
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
@@ -151,8 +181,8 @@ struct SegmentedPicker<T: Hashable>: View {
         HStack(spacing: 2) {
             ForEach(options, id: \.self) { opt in
                 let on = opt == selection
-                Button { selection = opt } label: {
-                    Text(title(opt)).font(.system(size: 12))
+                Button { withAnimation(SettingsMotion.slide) { selection = opt } } label: {
+                    Text(title(opt)).font(SettingsFont.caption)
                         .foregroundColor(on ? SettingsTheme.text : SettingsTheme.textSecondary)
                         .padding(.horizontal, 9).padding(.vertical, 3)
                         .background {
@@ -187,10 +217,10 @@ struct ChipGroup<T: Hashable>: View {
         HStack(spacing: 6) {
             ForEach(options, id: \.self) { opt in
                 let on = isOn(opt)
-                Button { toggle(opt) } label: {
+                Button { withAnimation(SettingsMotion.slide) { toggle(opt) } } label: {
                     HStack(spacing: 5) {
                         if let icon { Image(systemName: icon(opt)).font(.system(size: 11)) }
-                        Text(title(opt)).font(.system(size: 12))
+                        Text(title(opt)).font(SettingsFont.caption)
                     }
                     .foregroundColor(on ? SettingsTheme.text : SettingsTheme.textMuted)
                     .padding(.horizontal, 10).padding(.vertical, 4)
@@ -214,10 +244,10 @@ struct SettingsTile<Leading: View>: View {
     @ViewBuilder var leading: Leading
 
     var body: some View {
-        Button(action: action) {
+        Button { withAnimation(SettingsMotion.slide) { action() } } label: {
             HStack(spacing: 6) {
                 leading
-                Text(title).font(.system(size: 13))
+                Text(title).font(SettingsFont.body)
                     .foregroundColor(isOn ? SettingsTheme.text : SettingsTheme.textMuted)
                     .lineLimit(1).minimumScaleFactor(0.7)
                     .layoutPriority(1)
@@ -245,7 +275,7 @@ struct TextButton: View {
 
     var body: some View {
         Button(action: action) {
-            Text(title).font(.system(size: 12, weight: .medium))
+            Text(title).font(SettingsFont.label)
                 .foregroundColor(disabled ? SettingsTheme.textMuted
                                  : (destructive ? SettingsTheme.danger : SettingsTheme.text))
                 .padding(.horizontal, 12).padding(.vertical, 4)
@@ -258,28 +288,7 @@ struct TextButton: View {
     }
 }
 
-/// 图标按钮（打开链接）：与 TextButton 同一套浅底，做成正圆
-struct IconLinkButton: View {
-    let icon: String
-    let help: String
-    let url: URL
-    @State private var hovering = false
-
-    var body: some View {
-        Link(destination: url) {
-            Image(systemName: icon).font(.system(size: 11, weight: .medium))
-                .foregroundColor(SettingsTheme.text)
-                .frame(width: 26, height: 26)
-                .background(Circle().fill(Color.white.opacity(hovering ? 0.16 : 0.1)))
-                .contentShape(Circle())
-        }
-        .buttonStyle(.plain)
-        .onHover { hovering = $0 }
-        .help(help)
-    }
-}
-
-/// 圆形图标按钮（与 IconLinkButton 同款外观），点了执行动作而不是开链接
+/// 圆形图标按钮：浅底圆，悬停加亮
 struct IconButton: View {
     let icon: String
     let help: String
@@ -290,7 +299,7 @@ struct IconButton: View {
         Button(action: action) {
             Image(systemName: icon).font(.system(size: 11, weight: .medium))
                 .foregroundColor(SettingsTheme.text)
-                .frame(width: 26, height: 26)
+                .frame(width: SettingsRowMetrics.labelHeight, height: SettingsRowMetrics.labelHeight)
                 .background(Circle().fill(Color.white.opacity(hovering ? 0.16 : 0.1)))
                 .contentShape(Circle())
         }
@@ -309,7 +318,7 @@ struct IconTile<Icon: View>: View {
     @ViewBuilder var icon: Icon
 
     var body: some View {
-        Button(action: action) {
+        Button { withAnimation(SettingsMotion.slide) { action() } } label: {
             icon
                 .frame(width: 48, height: 38)
                 .background(RoundedRectangle(cornerRadius: 8, style: .continuous)
@@ -333,7 +342,7 @@ struct PopupMenu<Content: View>: View {
             (Text(label) + Text("  ")
                 + Text(Image(systemName: "chevron.up.chevron.down")).font(.system(size: 9))
                     .foregroundColor(SettingsTheme.textMuted))
-                .font(.system(size: 12)).foregroundColor(SettingsTheme.textSecondary)
+                .font(SettingsFont.caption).foregroundColor(SettingsTheme.textSecondary)
                 .lineLimit(1)
         }
         .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
@@ -349,18 +358,18 @@ struct SettingsSlider: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            Text(title).font(.system(size: 13)).foregroundColor(SettingsTheme.text)
+            Text(title).font(SettingsFont.body).foregroundColor(SettingsTheme.text)
                 .frame(width: 72, alignment: .leading)
             Slider(value: $value, in: range).controlSize(.small).tint(SettingsTheme.accent)
-            Text(display).font(.system(size: 12)).foregroundColor(SettingsTheme.textMuted)
+            Text(display).font(SettingsFont.caption).foregroundColor(SettingsTheme.textMuted)
                 .frame(width: 52, alignment: .trailing)
         }
-        .padding(.horizontal, SettingsRowMetrics.inset).padding(.vertical, 8)
+        .settingsRowPadding()
     }
 }
 
-/// 弹层里的文本输入（有底色的框）
-struct ThemedTextField: View {
+/// 卡片行里的输入框：不画框，值靠右排，和其他行右侧的值同一种样子；点进去直接改
+struct InlineTextField: View {
     let placeholder: String
     @Binding var text: String
     var secure = false
@@ -373,52 +382,77 @@ struct ThemedTextField: View {
                 TextField("", text: $text, prompt: Text(placeholder).foregroundColor(SettingsTheme.textMuted))
             }
         }
-        .textFieldStyle(.plain).font(.system(size: 13)).foregroundColor(SettingsTheme.text)
-        .padding(.horizontal, 10).padding(.vertical, 6)
-        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(SettingsTheme.bg))
+        .textFieldStyle(.plain).font(SettingsFont.body).foregroundColor(SettingsTheme.textSecondary)
+        .multilineTextAlignment(.trailing)
+        .frame(maxWidth: .infinity)
     }
 }
 
-/// 密钥字段：未编辑时显示固定 16 个圆点，点击切回真实输入框编辑；失焦或回车时回调提交
-struct MaskedSecureField: View {
+/// 卡片里的多行编辑区：不画框，文字与卡内行标题对齐；空着时显示占位
+struct CardTextEditor: View {
     let placeholder: String
     @Binding var text: String
-    var onCommit: () -> Void = {}
+    let height: CGFloat
+    var autoFocus = false
     @FocusState private var focused: Bool
-    @State private var editing = false
 
     var body: some View {
-        if editing || text.isEmpty {
-            SecureField("", text: $text, prompt: Text(placeholder).foregroundColor(SettingsTheme.textMuted))
-                .textFieldStyle(.plain).font(.system(size: 13)).foregroundColor(SettingsTheme.text)
-                .frame(maxWidth: .infinity)
-                .focused($focused)
-                .onSubmit { focused = false }
-                .onChange(of: focused) { _, now in
-                    if !now { editing = false; onCommit() }
-                }
-        } else {
-            Button {
-                editing = true
-                DispatchQueue.main.async { focused = true }
-            } label: {
-                Text(String(repeating: "•", count: 16))
-                    .font(.system(size: 13)).foregroundColor(SettingsTheme.textSecondary)
-                    .frame(maxWidth: .infinity, alignment: .trailing).contentShape(Rectangle())
+        ZStack(alignment: .topLeading) {
+            if text.isEmpty {
+                Text(placeholder).font(SettingsFont.body).foregroundColor(SettingsTheme.textMuted)
+                    .padding(.horizontal, SettingsRowMetrics.inset).padding(.vertical, SettingsRowMetrics.vertical)
+                    .allowsHitTesting(false)
             }
-            .buttonStyle(.plain).help("点击修改")
+            TextEditor(text: $text)
+                .font(SettingsFont.body).foregroundColor(SettingsTheme.text)
+                .scrollContentBackground(.hidden)
+                // TextEditor 行首自带 5pt 缩进，减掉它文字才与行标题对齐
+                .padding(.horizontal, SettingsRowMetrics.inset - 5).padding(.vertical, SettingsRowMetrics.vertical)
+                .focused($focused)
         }
+        .frame(height: height)
+        .onAppear { if autoFocus { DispatchQueue.main.async { focused = true } } }
     }
 }
 
-/// 弹层的状态行：圆点 + 文字（只在弹层里用，页面上不用圆点）
-struct StatusLine: View {
-    let text: String
-    let color: Color
+/// 弹层外壳：与设置窗同一块窗框底、同样的四周留白，标题在左上
+struct SettingsSheet<Content: View>: View {
+    let title: String
+    @ViewBuilder var content: Content
+
     var body: some View {
-        HStack(spacing: 8) {
-            Circle().fill(color).frame(width: 8, height: 8)
-            Text(text).font(.system(size: 12)).foregroundColor(SettingsTheme.text).lineLimit(1)
+        VStack(alignment: .leading, spacing: 14) {
+            Text(title).font(SettingsFont.title).foregroundColor(SettingsTheme.text)
+            content
         }
+        .padding(22).frame(width: 460)
+        .background(SettingsTheme.frame)
+        .preferredColorScheme(.dark)
     }
 }
+
+/// 弹层底部按钮行：离上方内容 22（VStack 的 14 + 8），按钮之间 12
+struct SheetFooter<Content: View>: View {
+    @ViewBuilder var content: Content
+    var body: some View {
+        HStack(spacing: 12) { content }.padding(.top, 8)
+    }
+}
+
+/// 主按钮：系统强调色实心胶囊，回车触发。整个设置窗只有弹层的「完成」用它
+struct PrimaryButton: View {
+    let title: String
+    var disabled = false
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Text(title).font(SettingsFont.label).foregroundColor(.white)
+                .padding(.horizontal, 14).padding(.vertical, 5)
+                .background(Capsule().fill(SettingsTheme.accent.opacity(disabled ? 0.4 : 1)))
+        }
+        .buttonStyle(.plain).keyboardShortcut(.defaultAction)
+        .disabled(disabled)
+    }
+}
+

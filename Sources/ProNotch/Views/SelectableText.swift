@@ -119,6 +119,18 @@ private final class NonReflowingTextView: NSTextView {
 
     /// 只读文本没有「插入点」，闪一根竖线会让人以为能在这儿打字
     override var shouldDrawInsertionPoint: Bool { false }
+
+    /// 整条祖先链透明（闪问页常驻、切到别的页时被调成透明藏着）就不接点击：
+    /// AppKit 的命中测试不看透明度，透明的文字视图照样会吞掉启动台图标上的点击
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        var alpha: CGFloat = 1
+        var v: NSView? = self
+        while let x = v {
+            alpha *= x.alphaValue * CGFloat(x.layer?.opacity ?? 1)
+            v = x.superview
+        }
+        return alpha < 0.01 ? nil : super.hitTest(point)
+    }
 }
 
 /// SwiftUI 的样式值翻成 AppKit 的。

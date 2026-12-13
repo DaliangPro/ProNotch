@@ -14,6 +14,8 @@ final class ThinkingSwitchTests: XCTestCase {
         var statusForThinking = 400
         /// 不带 thinking 的请求回这个状态码（401 用来模拟「真错因是 Key」）
         var statusForPlain = 200
+        /// 只带 reasoning_effort 的请求回这个状态码（默认 200＝认得；400＝不认强度字段）
+        var statusForEffort = 200
         var chatBodies: [[String: Any]] = []
 
         private func record(_ request: URLRequest) -> Bool {
@@ -22,10 +24,17 @@ final class ThinkingSwitchTests: XCTestCase {
             if request.url?.path.hasSuffix("/chat/completions") == true { chatBodies.append(body) }
             return body["thinking"] != nil
         }
+        private func status(_ request: URLRequest) -> Int {
+            let body = request.httpBody
+                .flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
+            if body["thinking"] != nil { return statusForThinking }
+            if body["reasoning_effort"] != nil { return statusForEffort }
+            return statusForPlain
+        }
 
         func data(for request: URLRequest) async throws -> (Data, URLResponse) {
-            let hasThinking = record(request)
-            let code = hasThinking ? statusForThinking : statusForPlain
+            _ = record(request)
+            let code = status(request)
             let response = HTTPURLResponse(url: request.url!, statusCode: code,
                                            httpVersion: nil, headerFields: nil)!
             return (Data(#"{"choices":[{"message":{"content":"改写"}}]}"#.utf8), response)
@@ -33,8 +42,8 @@ final class ThinkingSwitchTests: XCTestCase {
 
         func stream(for request: URLRequest) async throws
             -> (AsyncThrowingStream<String, Error>, URLResponse) {
-            let hasThinking = record(request)
-            let code = hasThinking ? statusForThinking : statusForPlain
+            _ = record(request)
+            let code = status(request)
             let lines = code == 200
                 ? ["data: {\"choices\":[{\"delta\":{\"content\":\"回复正文\"}}]}", "data: [DONE]"]
                 : [#"{"error":{"message":"unknown field: thinking"}}"#]
@@ -49,6 +58,8 @@ final class ThinkingSwitchTests: XCTestCase {
 
         /// 打向对话端点的请求里，各自带没带 thinking
         var thinkingFlags: [Bool] { chatBodies.map { $0["thinking"] != nil } }
+        /// 打向对话端点的请求里，各自带的 reasoning_effort（没带为 nil）
+        var effortValues: [String?] { chatBodies.map { $0["reasoning_effort"] as? String } }
     }
 
     private var defaults: UserDefaults!
@@ -176,5 +187,68 @@ final class ThinkingSwitchTests: XCTestCase {
         XCTAssertTrue(ThinkingSupport.isContentRejection(#"{"error":{"code":"content_filter"}}"#))
         XCTAssertFalse(ThinkingSupport.isContentRejection(#"{"error":{"message":"Unrecognized request argument supplied: thinking"}}"#))
         XCTAssertFalse(ThinkingSupport.isContentRejection(#"{"error":{"message":"Incorrect API key provided"}}"#))
+    }
+
+    // MARK: - 思考强度（reasoning_effort）
+
+    func test请求体_强度档写进reasoning_effort() {
+        let config = ChatRequestConfig(providerID: UUID(), baseURL: "https://x.com/v1",
+                                       apiKey: "k", model: "m", searchKey: "", thinking: true,
+                                       effort: "high")
+        let body = ChatStore.requestBody([["role": "user", "content": "你好"]], config: config,
+                                         stream: true, disableThinking: false, effort: config.effort)
+        XCTAssertEqual(body["reasoning_effort"] as? String, "high")
+        XCTAssertNil(body["thinking"])
+    }
+
+    func test选了高档_请求带reasoning_effort_high() async {
+        let store = makeStore()
+        store.thinkingLevel = .high
+        store.send("你好")
+        await waitUntil("回复写完") { store.messages.last?.content == "回复正文" }
+        XCTAssertEqual(transport.effortValues, ["high"])
+        XCTAssertEqual(store.messages.last?.snapshot?.reasoningLevel, "高")
+    }
+
+    func test模型不认强度字段_摘掉重发且不提醒不报错() async {
+        transport.statusForEffort = 400
+        let store = makeStore()
+        store.thinkingLevel = .low
+        store.send("你好")
+        await waitUntil("回复写完") { store.messages.last?.content == "回复正文" }
+        XCTAssertEqual(transport.effortValues, ["low", nil], "首轮带强度被拒，应摘掉重发一次")
+        XCTAssertNil(store.noticeText, "强度不起作用是预期内的，不提醒")
+        XCTAssertNil(store.errorText)
+
+        transport.chatBodies = []
+        store.send("再问一句")
+        await waitUntil("第二问回复写完") { store.messages.last?.content == "回复正文" }
+        XCTAssertEqual(transport.effortValues, [nil], "记过账后第二问不再带强度")
+    }
+
+    func test强度档迁移_老开关关过就是关_没存过是中() {
+        defaults.set(false, forKey: PrefKey.chatThinkingEnabled)
+        XCTAssertEqual(makeStore().thinkingLevel, .off)
+        defaults.removeObject(forKey: PrefKey.chatThinkingEnabled)
+        XCTAssertEqual(makeStore().thinkingLevel, .medium)
+        defaults.set("high", forKey: PrefKey.chatThinkingLevel)
+        XCTAssertEqual(makeStore().thinkingLevel, .high)
+    }
+}
+
+/// 联网的「一眼不用搜」判定：只放过最有把握的几类，其余交给规划器
+final class ObviouslyNoSearchTests: XCTestCase {
+    func test寒暄代码翻译_直接答不规划() {
+        XCTAssertTrue(ChatStore.obviouslyNoSearch("你好"))
+        XCTAssertTrue(ChatStore.obviouslyNoSearch("谢谢！"))
+        XCTAssertTrue(ChatStore.obviouslyNoSearch("这段为什么报错\n```swift\nlet a = 1\n```"))
+        XCTAssertTrue(ChatStore.obviouslyNoSearch("翻译成英文：今天天气不错"))
+        XCTAssertTrue(ChatStore.obviouslyNoSearch("帮我润色一下这段话"))
+    }
+
+    func test需要新信息的问题_照旧交给规划器() {
+        XCTAssertFalse(ChatStore.obviouslyNoSearch("今天成都天气怎么样"))
+        XCTAssertFalse(ChatStore.obviouslyNoSearch("人民币兑美元汇率是多少"))
+        XCTAssertFalse(ChatStore.obviouslyNoSearch("你好，帮我查一下明天的航班"))
     }
 }

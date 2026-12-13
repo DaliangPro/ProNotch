@@ -1,4 +1,5 @@
 import SwiftUI
+import Combine
 
 extension MemorySnapshot {
     /// 占用压力配色（组件卡与收起态 slot 共用）：60 橙、85 红预警，与额度页同语言
@@ -16,6 +17,7 @@ struct WidgetsView: View {
     @EnvironmentObject var weather: WeatherStore
     @EnvironmentObject var vm: NotchViewModel
     @EnvironmentObject var settings: SettingsStore
+    @Environment(\.notchPageShown) private var pageShown
     /// 看着页面时数据自己动：内存、磁盘与排行 3 秒一刷；天气走 store 内置 15 分钟节流
     private let ticker = Timer.publish(every: 3, on: .main, in: .common).autoconnect()
     /// 出场动画开关：各卡错落浮入（额度页同款节奏）
@@ -23,10 +25,14 @@ struct WidgetsView: View {
     /// 时钟卡当前时刻。跟着页面既有的 3 秒心跳走，不单开定时器
     @State private var now = Date()
 
-    private enum Kind: Hashable { case memory, disk, weather, clock }
+    private enum Kind: String, Hashable { case memory, disk, weather, clock }
+    /// 长按拖动换来的顺序（存档）；显示时与各卡开关合并，见 CardOrderStore.merge
+    @State private var order: [Kind] = CardOrderStore.saved(Self.orderKey)
+    @StateObject private var reorder = CardReorderModel<Kind>()
+    private static let orderKey = "widgetCardOrder"
 
     /// 卡片按各自「内部开关」显隐；关掉的卡不上树也不刷新（真停机）。
-    /// 顺序即排列：内存、磁盘（机器资源）一行，天气、时钟（时间地点）一行
+    /// 默认顺序：内存、磁盘（机器资源）一行，天气、时钟（时间地点）一行；用户可长按拖动换位
     private var kinds: [Kind] {
         var list: [Kind] = []
         if settings.memoryWidgetEnabled { list.append(.memory) }
@@ -37,36 +43,36 @@ struct WidgetsView: View {
     }
 
     var body: some View {
-        let kinds = kinds
+        let shown = CardOrderStore.merge(order, visible: kinds)
+        let binding = Binding(get: { shown }, set: { order = $0 })
         // 两两一行（大梁老师 2026-12-11 定）：单数时末行那张独占整行
-        let rows = stride(from: 0, to: kinds.count, by: 2).map {
-            Array(kinds[$0..<min($0 + 2, kinds.count)])
-        }
-        VStack(spacing: 12) {
-            ForEach(rows.indices, id: \.self) { r in
-                HStack(spacing: 12) {
-                    ForEach(rows[r], id: \.self) { kind in
-                        // 只淡入、不上浮：进度条出场只保留从左往右充能，去掉跟随卡片的竖直位移
-                        card(kind)
-                            .opacity(entrancePlayed ? 1 : 0)
-                            .animation(.easeOut(duration: 0.3)
-                                .delay(Double(kinds.firstIndex(of: kind) ?? 0) * 0.07),
-                                       value: entrancePlayed)
+        PairedRowsLayout(spacing: 12) {
+            ForEach(shown, id: \.self) { kind in
+                // 只淡入、不上浮：进度条出场只保留从左往右充能，去掉跟随卡片的竖直位移
+                card(kind)
+                    .opacity(entrancePlayed ? 1 : 0)
+                    .animation(.easeOut(duration: 0.3)
+                        .delay(Double(shown.firstIndex(of: kind) ?? 0) * 0.07),
+                               value: entrancePlayed)
+                    .cardReorder(kind, order: binding, model: reorder, space: "widgetCards") {
+                        CardOrderStore.save(Self.orderKey, order: order)
                     }
-                }
             }
         }
-        .padding(.vertical, 14)
+        .coordinateSpace(name: "widgetCards")
+        .padding(.vertical, ExpandedContentView.pageVInset)
         .padding(.horizontal, ExpandedContentView.pageHInset)   // 左右留白对齐全局基准线
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .onAppear {
-            now = Date()
-            refreshVisible()
+        // 页面常驻：建好时先备一份数据；展开或切进来时立刻刷一次，停在本页时每 3 秒一刷
+        .onAppear { refreshVisible() }
+        .onChange(of: vm.isExpanded) { _, expanded in
+            if expanded, pageShown { refreshVisible() }
+        }
+        .onChange(of: pageShown) { _, shown in
+            if shown { refreshVisible() }
         }
         .onReceive(ticker) { _ in
-            guard vm.isExpanded, vm.activeTab == .widgets else { return }
-            now = Date()
-            refreshVisible()
+            if vm.isExpanded, pageShown { refreshVisible() }
         }
         .pageEntrance($entrancePlayed)
     }
@@ -91,6 +97,7 @@ struct WidgetsView: View {
     /// 只刷新正在显示的卡（内部开关关掉的卡不采样，真停机）：内存 refresh 走 host_statistics
     /// ＋进程枚举，磁盘走后台宗卷枚举，天气 refresh 可能走网络，都不该为一张隐藏的卡付出
     private func refreshVisible() {
+        now = Date()
         if settings.memoryWidgetEnabled {
             memory.refresh()
             memory.refreshTopProcesses()
@@ -149,15 +156,19 @@ private struct MemoryCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
-            HStack(spacing: 6) {
+            // 卡头按文字基线对齐：标题与右侧灰色小字字号不同，居中会让小字往上飘；
+            // SF Symbol 图标自带基线，跟着一起落在同一条线上
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Image(systemName: "memorychip")
                     .font(.system(size: 12))
                     .foregroundColor(DS.ink2)
                 Text("内存").font(DS.title).foregroundColor(DS.ink1)
                 Spacer()
                 if let s = snapshot {
-                    Text("共 \(MemorySnapshot.gb(s.total))")
+                    let total = "共 \(MemorySnapshot.gb(s.total))"
+                    Text(total)
                         .font(DS.secondary).foregroundColor(DS.ink3)
+                        .baselineOffset(DS.subtitleBaselineShift(title: "内存", subtitle: total))
                 }
             }
             if let s = snapshot {
@@ -192,7 +203,7 @@ private struct MemoryCard: View {
                                             .frame(width: 16, height: 16)
                                     }
                                     Text(proc.name)
-                                        .font(.system(size: 11))
+                                        .font(DS.secondary)
                                         .foregroundColor(DS.ink1)
                                         .lineLimit(1).truncationMode(.tail)
                                     Spacer()
@@ -217,7 +228,7 @@ private struct MemoryCard: View {
 
     private func detailRow(_ label: String, _ bytes: UInt64) -> some View {
         HStack {
-            Text(label).font(.system(size: 11)).foregroundColor(DS.ink2)
+            Text(label).font(DS.secondary).foregroundColor(DS.ink2)
             Spacer()
             Text(MemorySnapshot.gb(bytes))
                 .font(DS.secondary.monospacedDigit())
@@ -288,19 +299,24 @@ private struct DiskCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
-            HStack(spacing: 6) {
+            // 卡头按文字基线对齐：标题与右侧灰色小字字号不同，居中会让小字往上飘；
+            // SF Symbol 图标自带基线，跟着一起落在同一条线上
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Image(systemName: "internaldrive")
                     .font(.system(size: 12))
                     .foregroundColor(DS.ink2)
                 Text("磁盘").font(DS.title).foregroundColor(DS.ink1)
                 if let r = root {
                     Text(r.name).font(DS.secondary).foregroundColor(DS.ink3)
+                        .baselineOffset(DS.subtitleBaselineShift(title: "磁盘", subtitle: r.name))
                         .lineLimit(1)
                 }
                 Spacer()
                 if let r = root {
-                    Text("共 \(VolumeUsage.size(r.total))")
+                    let total = "共 \(VolumeUsage.size(r.total))"
+                    Text(total)
                         .font(DS.secondary).foregroundColor(DS.ink3)
+                        .baselineOffset(DS.subtitleBaselineShift(title: "磁盘", subtitle: total))
                 }
             }
             if let r = root {
@@ -356,12 +372,12 @@ private struct DiskCard: View {
     private func metric(_ label: String, _ bytes: Int64, dot: Color) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(VolumeUsage.size(bytes))
-                .font(.system(size: 13).monospacedDigit())
+                .font(DS.body.monospacedDigit())
                 .foregroundColor(DS.ink1)
             HStack(spacing: 5) {
                 Circle().fill(dot).frame(width: 6, height: 6)
                 Text(label)
-                    .font(DS.caption)
+                    .font(DS.secondary)
                     .foregroundColor(DS.ink3)
             }
         }
@@ -370,7 +386,7 @@ private struct DiskCard: View {
 
     private func detailRow(_ label: String, _ bytes: Int64) -> some View {
         HStack {
-            Text(label).font(.system(size: 11)).foregroundColor(DS.ink2)
+            Text(label).font(DS.secondary).foregroundColor(DS.ink2)
             Spacer()
             Text(VolumeUsage.size(bytes))
                 .font(DS.secondary.monospacedDigit())
@@ -384,7 +400,7 @@ private struct DiskCard: View {
             HStack(spacing: 7) {
                 Image(nsImage: v.icon).resizable().frame(width: 16, height: 16)
                 Text(v.name)
-                    .font(.system(size: 11))
+                    .font(DS.secondary)
                     .foregroundColor(DS.ink1)
                     .lineLimit(1).truncationMode(.tail)
                 Spacer()
@@ -423,15 +439,19 @@ private struct WeatherCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
-            HStack(spacing: 6) {
+            // 卡头按文字基线对齐：标题与右侧灰色小字字号不同，居中会让小字往上飘；
+            // SF Symbol 图标自带基线，跟着一起落在同一条线上
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Image(systemName: "location.fill")
                     .font(.system(size: 11))
                     .foregroundColor(DS.ink2)
-                Text(now?.city.isEmpty == false ? now!.city : "天气")
+                let city = now?.city.isEmpty == false ? now!.city : "天气"
+                Text(city)
                     .font(DS.title).foregroundColor(DS.ink1)
                 Spacer()
                 if let w = now {
                     Text(w.text).font(DS.secondary).foregroundColor(DS.ink3)
+                        .baselineOffset(DS.subtitleBaselineShift(title: city, subtitle: w.text))
                 }
             }
             if let w = now {
@@ -471,7 +491,7 @@ private struct WeatherCard: View {
                                 ForEach(Array(upcoming(w.hourly).enumerated()), id: \.element.id) { i, h in
                                     VStack(spacing: 3) {
                                         Text(h.hourLabel)
-                                            .font(DS.caption)
+                                            .font(DS.secondary)
                                             .foregroundColor(DS.ink3)
                                         Image(systemName: h.symbol)
                                             .symbolRenderingMode(.multicolor)
@@ -515,7 +535,7 @@ private struct WeatherCard: View {
                         ForEach(Array(w.days.enumerated()), id: \.element.id) { i, d in
                             HStack(spacing: 6) {
                                 Text(d.dayLabel)
-                                    .font(.system(size: 12))
+                                    .font(DS.body)
                                     .foregroundColor(DS.ink1)
                                     .frame(width: 36, alignment: .leading)
                                 Image(systemName: d.symbol)
@@ -527,7 +547,7 @@ private struct WeatherCard: View {
                                         .font(.system(size: 8))
                                         .foregroundColor(.cyan.opacity(0.55))
                                     Text("\(d.precipProb)%")
-                                        .font(DS.caption)
+                                        .font(DS.secondary)
                                         .foregroundColor(DS.ink3)
                                 }
                                 Spacer()
@@ -567,7 +587,7 @@ private struct WeatherCard: View {
                 .font(DS.secondary.monospacedDigit())
                 .foregroundColor(DS.ink1)
             Text(label)
-                .font(DS.caption)
+                .font(DS.secondary)
                 .foregroundColor(DS.ink3)
         }
         .frame(maxWidth: .infinity)
@@ -587,7 +607,9 @@ private struct WorldClockCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
-            HStack(spacing: 6) {
+            // 卡头按文字基线对齐：标题与右侧灰色小字字号不同，居中会让小字往上飘；
+            // SF Symbol 图标自带基线，跟着一起落在同一条线上
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Image(systemName: "globe")
                     .font(.system(size: 11))
                     .foregroundColor(DS.ink2)
@@ -644,12 +666,12 @@ private struct WorldClockCard: View {
                 .frame(width: 14)
             VStack(alignment: .leading, spacing: 1) {
                 Text(zone.title)
-                    .font(.system(size: 12))
+                    .font(DS.body)
                     .foregroundColor(DS.ink1)
                     .lineLimit(1)
                 // 那边的日期（大梁老师 2026-09-22 要的）：跨时区约时间先看日期再看钟点
                 Text(ClockFormatter.dateText(for: now, zone: tz))
-                    .font(DS.caption)
+                    .font(DS.secondary)
                     .foregroundColor(DS.ink3)
                     .lineLimit(1)
             }
@@ -657,11 +679,12 @@ private struct WorldClockCard: View {
             // 与本地的日期差：跨时区常差一天，不标出来最容易约错时间
             if let delta = Self.dayDeltaText(now, tz) {
                 Text(delta)
-                    .font(DS.caption)
+                    .font(DS.secondary)
                     .foregroundColor(DS.ink3)
             }
             Text(ClockFormatter.text(for: now, zone: tz))
-                .font(.system(size: 15).monospacedDigit())
+                // 标题级而非数字级：一行并排两座城市，22 号的钟点会被截成「04:…」
+                .font(DS.title.monospacedDigit())
                 .foregroundColor(DS.ink1)
         }
         .frame(maxWidth: .infinity)

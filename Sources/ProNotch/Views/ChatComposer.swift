@@ -36,7 +36,7 @@ enum ChatComposer {
     /// 刘海输入框的占位符：**操作说明写在这儿**，刘海里没别处放提示。
     /// 键位改了这句必须跟着改——上一次就是改完 `isNewlineShortcut` 忘了它，
     /// 文案还写着「⌘回车换行」，比行为落后了一轮
-    static let notchPlaceholder = "输入问题，回车发送 · ⇧/⌘回车换行"
+    static let notchPlaceholder = "问点什么"
 
     /// 独立窗的占位符：窗里空间大、控件各自带中文标签，不必再挤操作说明
     static let windowPlaceholder = "问点什么…"
@@ -53,16 +53,11 @@ enum ChatComposer {
 
         func hint(on: Bool) -> String { on ? onHint : offHint }
 
+        /// 开着只是「允许搜」：需要新信息时才搜，写代码、翻译这类直接答
         static let webSearch = ToolToggle(
             title: "联网",
-            onHint: "联网搜索已开启：先搜索再回答（点击关闭）",
-            offHint: "联网搜索已关闭：只用模型自身知识（点击开启）")
-
-        /// 深度思考：DeepSeek v4 这类混合模型默认先想一轮，闲聊问答用不上，关掉明显更快
-        static let thinking = ToolToggle(
-            title: "深度思考",
-            onHint: "深度思考已开启：模型先推理再作答，更准也更慢（点击关闭）",
-            offHint: "深度思考已关闭：直接作答，更快（点击开启）")
+            onHint: "联网已开启：需要新信息时先搜再答，不需要就直接答（点击关闭）",
+            offHint: "联网已关闭：只用模型自身知识（点击开启）")
     }
 
     // MARK: - 附件条
@@ -93,13 +88,13 @@ enum ChatComposer {
                     .frame(width: thumbSize.width, height: thumbSize.height)
                     .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
                 if compact {
-                    Text("已附截图").font(.system(size: 10))
+                    Text("已附截图").font(DS.secondary)
                         .foregroundColor(.white.opacity(0.5))
                 } else {
                     VStack(alignment: .leading, spacing: 1) {
-                        Text("已附截图").font(.system(size: 11, weight: .medium))
+                        Text("已附截图").font(DS.secondary)
                             .foregroundStyle(.primary)
-                        Text("随下一条消息一起发给模型").font(.system(size: 10))
+                        Text("随下一条消息一起发给模型").font(DS.secondary)
                             .foregroundStyle(.tertiary)
                     }
                 }

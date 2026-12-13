@@ -382,7 +382,7 @@ struct ChatWindowChrome: View {
     @State private var hoverHistory = false
     @State private var showHistory = false
 
-    /// 历史会话开关。列表不再弹浮窗，而是从右侧推开一条侧边栏（大梁老师 2026-07-31）：
+    /// 历史会话开关。列表不再弹浮窗，而是从左侧滑出一条侧边栏（大梁老师 2026-07-31 定侧栏，2026-12-12 挪到左侧）：
     /// 浮窗会盖住正文、点一下就消失，侧栏能一直开着对照着看
     private var historyButton: some View {
         iconButton("clock.arrow.circlepath", hovering: hoverHistory,
@@ -395,12 +395,13 @@ struct ChatWindowChrome: View {
         .accessibilityValue(showHistory ? "已展开" : "已收起")
     }
 
-    /// 右侧历史对话侧栏。数据来自 ChatStore.conversations（真有），点一条即切过去
+    /// 左侧历史对话侧栏（与刘海闪问页的会话栏同一侧，2026-12-12）。
+    /// 数据来自 ChatStore.conversations（真有），点一条即切过去
     private var historySidebar: some View {
         VStack(alignment: .leading, spacing: 0) {
             // 顶部让开：底色铺到窗顶，但标题与左边顶栏那一行对齐
             Text("历史对话")
-                .font(.system(size: 12, weight: .medium))
+                .font(.system(size: 12))
                 .foregroundStyle(MarkdownTypography.textTertiary)
                 .padding(.horizontal, 14).padding(.top, 52).padding(.bottom, 6)
             if store.conversations.isEmpty {
@@ -426,13 +427,14 @@ struct ChatWindowChrome: View {
         }
         .frame(width: 220)
         .frame(maxHeight: .infinity)
-        .background(ChatWindowPalette.surface1)
-        // 悬浮在正文之上，左缘一道投影交代层级（不描边，整个界面不用线条分区）
-        .shadow(color: .black.opacity(0.30), radius: 14, x: -5)
+        // 悬浮在正文之上，右缘一道投影交代层级（不描边，整个界面不用线条分区）。
+        // 投影挂在底色上而不是整列内容上：后者要把整列历史离屏画一遍才算得出影子
+        .background(ChatWindowPalette.surface1
+            .shadow(color: .black.opacity(0.30), radius: 14, x: 5))
         // 动画由 historyButton 的 withAnimation 驱动（只动这次插拔，不碰别的）；
         // 这里刻意不挂 .animation(value:)——挂在大子树上的隐式动画吃过大亏
         //（atBottom 振荡卡死，2026-07-31），教训是动画永远只圈住要动的那一小片
-        .transition(.move(edge: .trailing))
+        .transition(.move(edge: .leading))
     }
 
     var body: some View {
@@ -447,13 +449,25 @@ struct ChatWindowChrome: View {
         // 从「动画中间」挪到「动画结束」，那一下的顿挫还在。悬浮层盖在内容上，
         // 正文宽度全程不变——零断行，开合帧帧都便宜，也没有收尾的跳变。
         // 从窗顶铺到窗底（他此前定的「侧栏应到顶」不变）
-        .overlay(alignment: .trailing) {
+        .overlay(alignment: .leading) {
             if showHistory { historySidebar }
         }
-        // 「新对话 / 历史」钉在**整扇窗**的右上角，不随侧栏左移（大梁老师 2026-07-31）。
-        // 它们跟标题不是一回事：标题标的是「你在读哪一栏」，所以跟内容区走；
-        // 这两个是窗口级的开关，尤其历史——按下去长出来的东西就在它正下方，
-        // 跟着内容左移反而离自己管的那条侧栏越来越远
+        // 「钉住 / 历史」在左上角，压在侧栏之上：历史按下去，侧栏就在它正下方长出来
+        .overlay(alignment: .topLeading) {
+            HStack(spacing: 4) {
+                iconButton("pin.fill",
+                           hovering: hoverPin,
+                           tip: controller.pinned ? "已钉在桌面（点击取消）" : "钉在桌面",
+                           active: controller.pinned) {
+                    controller.pinned.toggle()
+                }
+                .onHover { hoverPin = $0 }
+                historyButton
+            }
+            .padding(.horizontal, 10)
+            .frame(height: 44)
+        }
+        // 「新对话」钉在整扇窗的右上角（窗口级开关，不随内容走）
         .overlay(alignment: .topTrailing) {
             HStack(spacing: 4) {
                 iconButton("plus", hovering: hoverNew, tip: "新对话 ⌘N") {
@@ -461,7 +475,6 @@ struct ChatWindowChrome: View {
                     store.focusInputTick += 1
                 }
                 .onHover { hoverNew = $0 }
-                historyButton
             }
             .padding(.horizontal, 10)
             .frame(height: 44)
@@ -499,29 +512,8 @@ struct ChatWindowChrome: View {
     /// 不画拖拽把手（他定的）：macOS 的标题栏本来也没有提示，光标形状就够了
     private var titleBar: some View {
         ZStack {
-            // 产品名居中于**内容区**，不是整扇窗（大梁老师 2026-07-31 两轮才定）：
-            // 上一版挪到整窗浮层，侧栏一开内容整体左移、标题却钉在原地不动，
-            // 反而更怪。它属于左边这一栏，就该跟着这一栏走。
-            //
-            // 摆在 ZStack 底层而不是 HStack 中段——左右两侧按钮宽度不等，
-            // 用 HStack 的话它会被挤得偏心
-            Text("ProNotch")
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(MarkdownTypography.textSecondary)
-                .allowsHitTesting(false)      // 别挡住底下那条拖拽区
-            HStack(spacing: 4) {
-                // 左上角原来空 80 给系统红绿灯，现在换成「钉在桌面」开关
-                // 图形固定，只有颜色变（大梁老师 2026-07-31：不要那道斜杠）
-                iconButton("pin.fill",
-                           hovering: hoverPin,
-                           tip: controller.pinned ? "已钉在桌面（点击取消）" : "钉在桌面",
-                           active: controller.pinned) {
-                    controller.pinned.toggle()
-                }
-                .onHover { hoverPin = $0 }
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 10)
+            // 钉住与历史按钮挪到 body 的左上角浮层（要压在侧栏之上），这里只剩拖拽区
+            Color.clear
         }
         // 44：红绿灯藏掉之后不必再迁就它们的 16pt 中心线，顶栏可以放开
         //（大梁老师 2026-07-31 要「整体放大、顶栏可自适应加宽」）
@@ -537,7 +529,7 @@ struct ChatWindowChrome: View {
                             action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: icon)
-                .font(.system(size: 13, weight: .semibold))
+                .font(.system(size: 13))       // 常规字重，与系统工具栏图标一致
                 .foregroundStyle(active ? AnyShapeStyle(Color(nsColor: .controlAccentColor))
                                         : (hovering ? AnyShapeStyle(Color.white.opacity(0.92))
                                                     : AnyShapeStyle(MarkdownTypography.textSecondary)))
@@ -572,7 +564,7 @@ private struct HistoryRow: View {
     var body: some View {
         HStack(spacing: 6) {
             Text(title)
-                .font(.system(size: 12.5))
+                .font(.system(size: 13))
                 .foregroundStyle(current ? .white : .white.opacity(0.72))
                 .lineLimit(1)
             Spacer(minLength: 4)

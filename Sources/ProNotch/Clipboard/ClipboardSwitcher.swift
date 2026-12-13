@@ -28,7 +28,7 @@ final class ClipboardSwitcherController: NSObject, ObservableObject {
     // 删除、话术拖拽重排同理。ID 不随位置变，才是选择该锚在的东西
     @Published private(set) var selectedIndex = 0            // 键盘焦点（← → 移动）
     @Published private(set) var selectedSet: Set<Int> = []   // 选中集合（单击=单选，⇧单击=多选）
-    @Published private(set) var copiedFlash: Int?            // 正在闪「已复制 ✓」的卡片索引
+    @Published private(set) var copiedFlash: Int?            // 正在闪「已复制」的卡片索引
     @Published var keyboardScrollTick = 0       // 仅键盘移动时滚动居中（鼠标点击不动卡片，避免落点错位）
 
     // 话术编辑器（面板自管编辑态：无边框面板键盘被全局拦，编辑时放行键入）
@@ -42,7 +42,7 @@ final class ClipboardSwitcherController: NSObject, ObservableObject {
     private(set) var selectedIDs: Set<SwitcherItemID> = []
     private var focusID: SwitcherItemID?        // 键盘焦点
     private var anchorID: SwitcherItemID?       // 连选锚点（最近一次非 ⇧ 点击的条目）
-    private var copiedFlashID: SwitcherItemID?  // 正在闪「已复制 ✓」的条目
+    private var copiedFlashID: SwitcherItemID?  // 正在闪「已复制」的条目
     private var lastTapID: SwitcherItemID?      // 上次单击的卡片（手动检测双击用）
     private var lastTapAt = Date.distantPast    // 上次单击时间
     private var listWatchers: Set<AnyCancellable> = []
@@ -501,6 +501,7 @@ struct ClipboardSwitcherView: View {
     @State private var snippetDragOffset: CGSize = .zero
 
     private var isSnippet: Bool { controller.mode == .snippet }
+    @State private var hoverAdd = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -511,37 +512,31 @@ struct ClipboardSwitcherView: View {
         // 不描边：窗口自带系统投影交代边界（整个界面不用线条分区）
         .background(
             RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .fill(Color.black.opacity(0.92)))
+                .fill(Color.black))   // 不透明：半透明会透出底下窗口的内容，读卡片吃力
         .overlay { if controller.editorVisible { editorOverlay } }
     }
 
-    // MARK: 顶行：左=历史/话术切换，中=操作提示，右=话术态「+ 新增」
+    // MARK: 顶行：左=历史/话术切换，右=话术态新增（加号）
 
     private var header: some View {
         HStack(spacing: 10) {
             modeSwitch
             Spacer(minLength: 8)
-            Text(isSnippet
-                 ? "单击选中 · 双击粘贴 · 右键编辑/删除 · Tab切剪切板 · ⌘N新增"
-                 : "单击选中 · 双击粘贴 · 右键删除 · Tab切话术 · ⌘/⇧多选 · ↩粘贴")
-                .font(.system(size: 11)).foregroundColor(.white.opacity(0.45))
-                .lineLimit(1)
-            Spacer(minLength: 8)
-            Group {
-                if isSnippet {
-                    Button { controller.beginNewSnippet() } label: {
-                        Text("+ 新增")
-                            .font(.system(size: 11, weight: .medium))
-                            .foregroundColor(.white.opacity(0.95))
-                            .padding(.horizontal, 12).padding(.vertical, 4)
-                            .background(Capsule().fill(switcherAccent.opacity(0.6)))
-                    }
-                    .buttonStyle(.plain)
-                    .help("新增话术（⌘N）")
+            if isSnippet {
+                Button { controller.beginNewSnippet() } label: {
+                    Image(systemName: "plus")
+                        .font(.system(size: 13))
+                        .foregroundColor(.white.opacity(hoverAdd ? 0.92 : 0.6))
+                        .frame(width: 26, height: 26)
+                        .background(Circle().fill(Color.white.opacity(hoverAdd ? 0.08 : 0)))
+                        .contentShape(Circle())
                 }
+                .buttonStyle(.plain)
+                .onHover { hoverAdd = $0 }
+                .help("新增话术（⌘N）")
             }
-            .frame(width: 72, alignment: .trailing)
         }
+        .frame(height: 26)
         .padding(.horizontal, 20).padding(.top, 8).padding(.bottom, 6)
     }
 
@@ -557,7 +552,7 @@ struct ClipboardSwitcherView: View {
     private func segment(_ title: String, active: Bool, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title)
-                .font(.system(size: 11, weight: active ? .semibold : .regular))
+                .font(active ? DS.secondary.weight(.medium) : DS.secondary)
                 .foregroundColor(active ? .black : .white.opacity(0.6))
                 .padding(.horizontal, 16).padding(.vertical, 4)
                 .background(Capsule().fill(active ? Color.white.opacity(0.92) : Color.clear))
@@ -652,7 +647,7 @@ struct ClipboardSwitcherView: View {
         @ViewBuilder card: () -> Card,
         @ViewBuilder menu: () -> Menu
     ) -> some View {
-        VStack(spacing: 6) {
+        CopyableCell(controller: controller, index: idx) {
             card()
                 .onTapGesture {
                     // 单击即时选中（不用 count:2 手势，避免单击等双击判定的延迟）；
@@ -663,19 +658,6 @@ struct ClipboardSwitcherView: View {
                                          shift: mods.contains(.shift))
                 }
                 .contextMenu { menu() }
-            Button {
-                controller.copyButtonTapped(at: idx)
-            } label: {
-                Text(controller.copiedFlash == idx ? "已复制 ✓" : "复制")
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundColor(.white.opacity(0.95))
-                    .padding(.horizontal, 18).padding(.vertical, 4)
-                    .background(Capsule().fill(
-                        controller.copiedFlash == idx ? Color.green.opacity(0.75)
-                            : controller.selectedSet.contains(idx)
-                                ? switcherAccent.opacity(0.55) : Color.white.opacity(0.12)))
-            }
-            .buttonStyle(.plain)
         }
         // 身份必须锚在**条目 ID**上，不能用下标。
         //
@@ -695,38 +677,15 @@ struct ClipboardSwitcherView: View {
             Color.black.opacity(0.55)
                 .contentShape(Rectangle())
                 .onTapGesture { }                               // 吞掉点击，避免穿透到底层卡片
-            VStack(alignment: .leading, spacing: 12) {
-                Text(controller.editingExisting ? "编辑话术" : "新增话术")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundColor(.white.opacity(0.9))
-                SnippetTitleField(text: $controller.editorTitle)
-                SnippetEditor(text: $controller.editorText)
-                    .frame(height: 130)
-                HStack(spacing: 10) {
-                    Text("⌘↩ 保存 · esc 取消")
-                        .font(.system(size: 11)).foregroundColor(.white.opacity(0.4))
-                    Spacer()
-                    Button("取消") { controller.cancelEditor() }
-                        .buttonStyle(.plain)
-                        .font(.system(size: 12)).foregroundColor(.white.opacity(0.6))
-                    Button { controller.commitEditor() } label: {
-                        Text("保存")
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundColor(.black)
-                            .padding(.horizontal, 16).padding(.vertical, 5)
-                            .background(RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                .fill(Color.white.opacity(0.92)))
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(controller.editorText
-                        .trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                }
-            }
-            .padding(20)
-            .frame(width: 560)
-            // 编辑框叠在黑底切换器上：用亮一档的实色浮起来，不描边
-            .background(RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(Color(white: 0.14)))
+            // 与设置窗「新增话术」同一个弹层（同一功能两处入口长一个样）；
+            // ⌘↩ 保存、esc 取消仍由 keyMonitor 接管
+            SnippetEditorSheet(isNew: !controller.editingExisting,
+                               title: $controller.editorTitle,
+                               content: $controller.editorText,
+                               autoFocus: true,
+                               onCancel: { controller.cancelEditor() },
+                               onDone: { controller.commitEditor() })
+                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
     }
 }
@@ -740,14 +699,11 @@ private struct ClipboardCard: View {
         VStack(alignment: .leading, spacing: 8) {
             preview
                 .clipped()                                         // 兜底裁切，任何内容都不越出卡片
-            HStack(spacing: 5) {
-                Image(systemName: item.kind == .image ? "photo" : "doc.text")
-                    .font(.system(size: 10)).foregroundColor(.white.opacity(0.45))
-                Text(item.kind == .image ? "图片" : "文本")
-                    .font(.system(size: 10)).foregroundColor(.white.opacity(0.45))
+            // 只留时间：是图是文预览本身就看得出
+            HStack {
                 Spacer()
                 Text(switcherTimeFormatter.localizedString(for: item.date, relativeTo: Date()))
-                    .font(.system(size: 10)).foregroundColor(.white.opacity(0.3))
+                    .font(DS.secondary).foregroundColor(.white.opacity(0.4))
             }
             .padding(.top, 8)
         }
@@ -776,7 +732,7 @@ private struct ClipboardCard: View {
             }
         case .text:
             Text((item.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines))
-                .font(.system(size: 12))
+                .font(DS.body)
                 .foregroundColor(.white.opacity(0.9))
                 .lineLimit(11)
                 .multilineTextAlignment(.leading)
@@ -805,7 +761,7 @@ private struct DraggableSnippetCell: View {
     private var isDragging: Bool { dragging == snippet.id }
 
     var body: some View {
-        VStack(spacing: 6) {
+        CopyableCell(controller: controller, index: index) {
             SnippetCard(title: snippet.title,
                         content: snippet.content,
                         selected: controller.selectedSet.contains(index))
@@ -824,19 +780,6 @@ private struct DraggableSnippetCell: View {
                         Label("删除", systemImage: "trash")
                     }
                 }
-            Button {
-                controller.copyButtonTapped(at: index)
-            } label: {
-                Text(controller.copiedFlash == index ? "已复制 ✓" : "复制")
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundColor(.white.opacity(0.95))
-                    .padding(.horizontal, 18).padding(.vertical, 4)
-                    .background(Capsule().fill(
-                        controller.copiedFlash == index ? Color.green.opacity(0.75)
-                            : controller.selectedSet.contains(index)
-                                ? switcherAccent.opacity(0.55) : Color.white.opacity(0.12)))
-            }
-            .buttonStyle(.plain)
         }
         .id(snippet.id)
         .offset(isDragging ? dragOffset : .zero)
@@ -874,7 +817,7 @@ private struct DraggableSnippetCell: View {
     }
 }
 
-/// 话术卡片：纯文本卡，与剪贴板文本卡同款尺寸/选中态，右下角标「话术」
+/// 话术卡片：纯文本卡，与剪贴板文本卡同款尺寸/选中态
 private struct SnippetCard: View {
     let title: String?
     let content: String
@@ -885,24 +828,16 @@ private struct SnippetCard: View {
         return VStack(alignment: .leading, spacing: 8) {
             if hasTitle {
                 Text(title ?? "")
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(DS.title)
                     .foregroundColor(.white.opacity(0.95))
                     .lineLimit(1)
             }
             Text(content.trimmingCharacters(in: .whitespacesAndNewlines))
-                .font(.system(size: 12))
+                .font(DS.body)
                 .foregroundColor(.white.opacity(0.9))
                 .lineLimit(hasTitle ? 9 : 11)
                 .multilineTextAlignment(.leading)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            HStack(spacing: 5) {
-                Image(systemName: "text.quote")
-                    .font(.system(size: 10)).foregroundColor(.white.opacity(0.45))
-                Text("话术")
-                    .font(.system(size: 10)).foregroundColor(.white.opacity(0.45))
-                Spacer()
-            }
-            .padding(.top, 8)
         }
         .padding(12)
         .frame(width: 200, height: 280)
@@ -915,36 +850,41 @@ private struct SnippetCard: View {
     }
 }
 
-/// 话术标题输入：单行、可选填。不自动聚焦（内容框保持默认焦点），点击即可编辑
-private struct SnippetTitleField: View {
-    @Binding var text: String
+/// 卡片 + 下方「复制」：按钮只在选中、悬停或刚复制时出现，不再每张卡都挂一颗。
+/// 隐藏时仍占位，卡片行高不随悬停跳动
+private struct CopyableCell<Card: View>: View {
+    @ObservedObject var controller: ClipboardSwitcherController
+    let index: Int
+    let card: Card
+    @State private var hovering = false
 
-    var body: some View {
-        TextField("标题（可选，便于识别）", text: $text)
-            .textFieldStyle(.plain)
-            .font(.system(size: 13))
-            .foregroundColor(.white)
-            .padding(.horizontal, 10).padding(.vertical, 8)
-            .background(RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(Color.white.opacity(0.08)))
+    init(controller: ClipboardSwitcherController, index: Int, @ViewBuilder card: () -> Card) {
+        self.controller = controller
+        self.index = index
+        self.card = card()
     }
-}
-
-/// 话术编辑输入框：出现即自动聚焦（面板已是 key window，键入由 keyMonitor 放行）
-private struct SnippetEditor: View {
-    @Binding var text: String
-    @FocusState private var focused: Bool
 
     var body: some View {
-        TextEditor(text: $text)
-            .font(.system(size: 13))
-            .foregroundColor(.white)
-            .scrollContentBackground(.hidden)
-            .focused($focused)
-            .padding(8)
-            .background(RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(Color.white.opacity(0.08)))
-            .onAppear { DispatchQueue.main.async { focused = true } }
+        let flashing = controller.copiedFlash == index
+        let selected = controller.selectedSet.contains(index)
+        let shown = selected || hovering || flashing
+        VStack(spacing: 6) {
+            card
+            Button { controller.copyButtonTapped(at: index) } label: {
+                Text(flashing ? "已复制" : "复制")
+                    .font(DS.secondary.weight(.medium))
+                    .foregroundColor(.white.opacity(0.95))
+                    .padding(.horizontal, 18).padding(.vertical, 4)
+                    .background(Capsule().fill(selected || flashing
+                                               ? switcherAccent.opacity(0.55)
+                                               : Color.white.opacity(0.12)))
+            }
+            .buttonStyle(.plain)
+            .opacity(shown ? 1 : 0)
+            .allowsHitTesting(shown)
+            .animation(.easeOut(duration: 0.15), value: shown)
+        }
+        .onHover { hovering = $0 }
     }
 }
 

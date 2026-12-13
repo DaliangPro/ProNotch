@@ -30,83 +30,74 @@ struct EndpointSheet: View {
             && !apiKey.trimmingCharacters(in: .whitespaces).isEmpty
     }
 
+    /// 模型列表最多露 4 行半：多出的在卡里滚动，露半行提示还能往下滑
+    private static let listMaxHeight: CGFloat = 44 * 4.5
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("编辑服务商").font(.system(size: 15, weight: .medium)).foregroundColor(SettingsTheme.text)
+        SettingsSheet(title: "编辑服务商") {
+            SettingsCard {
+                SettingsRow(title: "名称") { InlineTextField(placeholder: "如 DeepSeek / 百炼", text: $name) }
+                SettingsRow(title: "API 地址") { InlineTextField(placeholder: "https://api.deepseek.com", text: $baseURL) }
+                SettingsRow(title: "API Key") { InlineTextField(placeholder: "sk-…", text: $apiKey, secure: true) }
+                SettingsRow(title: "连接") {
+                    HStack(spacing: 12) {
+                        if !statusText.isEmpty {
+                            Text(statusText).font(SettingsFont.caption).foregroundColor(statusColor)
+                                .lineLimit(1).truncationMode(.tail).help(statusText)
+                        }
+                        TextButton(title: "测试", disabled: !canFetch, action: onTest)
+                    }
+                }
+            }
 
-            field("名称") { ThemedTextField(placeholder: "如 DeepSeek / 百炼", text: $name) }
-            field("API 地址") { ThemedTextField(placeholder: "https://api.deepseek.com", text: $baseURL) }
-            field("API Key") { ThemedTextField(placeholder: "sk-…", text: $apiKey, secure: true) }
-
-            HStack {
-                Text(models.isEmpty ? "模型列表" : "模型列表 · \(models.count)")
-                    .font(.system(size: 12)).foregroundColor(SettingsTheme.textSecondary)
-                Spacer()
+            SettingsSectionHeader(text: models.isEmpty ? "模型" : "模型 · \(models.count)") {
                 if fetching {
                     ProgressView().controlSize(.small)
                 } else {
                     TextButton(title: "获取模型", disabled: !canFetch, action: onFetch)
                 }
             }
-            VStack(spacing: 0) {
-                // 服务商动辄两三百个模型（百炼 261 个），列表限高在弹层里滚动，添加行钉在底下——
+            SettingsCard {
+                // 服务商动辄两三百个模型（百炼 261 个），列表限高在卡里滚动，添加行钉在底下——
                 // 不限高弹层会被撑到屏幕外，「完成」都点不着（2026-09-22 大梁老师点验）
-                ScrollView(.vertical) {
-                    VStack(spacing: 0) {
-                        ForEach(models, id: \.self) { m in
-                            HStack(spacing: 8) {
-                                Text(m).font(.system(size: 13)).foregroundColor(SettingsTheme.text).lineLimit(1)
-                                Spacer()
-                                if customModels.contains(m) {
-                                    Button { onRemoveModel(m) } label: {
-                                        Image(systemName: "xmark.circle.fill").font(.system(size: 12))
-                                            .foregroundColor(SettingsTheme.textMuted)
+                if !models.isEmpty {
+                    ScrollView(.vertical) {
+                        VStack(spacing: 0) {
+                            ForEach(models, id: \.self) { m in
+                                SettingsRow(title: m) {
+                                    if customModels.contains(m) {
+                                        Button { onRemoveModel(m) } label: {
+                                            Image(systemName: "xmark.circle.fill").font(.system(size: 12))
+                                                .foregroundColor(SettingsTheme.textMuted)
+                                        }
+                                        .buttonStyle(.plain).help("从列表移除")
                                     }
-                                    .buttonStyle(.plain).help("从列表移除")
                                 }
                             }
-                            .padding(.horizontal, 12).padding(.vertical, 8)
-                            CardDivider()
                         }
                     }
+                    .frame(height: min(CGFloat(models.count) * 44, Self.listMaxHeight))
                 }
-                .frame(maxHeight: 200)
                 HStack(spacing: 8) {
                     Image(systemName: "plus").font(.system(size: 12)).foregroundColor(SettingsTheme.textMuted)
                     TextField("", text: $newModel,
-                              prompt: Text("模型名").foregroundColor(SettingsTheme.textMuted))
-                        .textFieldStyle(.plain).font(.system(size: 13)).foregroundColor(SettingsTheme.text)
+                              prompt: Text("添加模型").foregroundColor(SettingsTheme.textMuted))
+                        .textFieldStyle(.plain).font(SettingsFont.body).foregroundColor(SettingsTheme.text)
                         .onSubmit(commitNewModel)
                     if !newModel.trimmingCharacters(in: .whitespaces).isEmpty {
                         TextButton(title: "添加", action: commitNewModel)
                     }
                 }
-                .padding(.horizontal, 12).padding(.vertical, 8)
-            }
-            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(SettingsTheme.bg))
-
-            HStack {
-                if !statusText.isEmpty { StatusLine(text: statusText, color: statusColor) }
-                Spacer()
-                TextButton(title: "测试连接", disabled: !canFetch, action: onTest)
+                .settingsRowPadding()
             }
 
-            HStack(spacing: 16) {
+            SheetFooter {
                 if canDelete { TextButton(title: "删除服务商", destructive: true, action: onDelete) }
                 Spacer()
                 TextButton(title: "取消", action: onCancel)
-                Button(action: onDone) {
-                    Text("完成").font(.system(size: 13, weight: .medium)).foregroundColor(.white)
-                        .padding(.horizontal, 16).padding(.vertical, 6)
-                        .background(Capsule().fill(SettingsTheme.accent))
-                }
-                .buttonStyle(.plain).keyboardShortcut(.defaultAction)
+                PrimaryButton(title: "完成", action: onDone)
             }
-            .padding(.top, 4)
         }
-        .padding(20).frame(width: 460)
-        .background(SettingsTheme.card)
-        .preferredColorScheme(.dark)
     }
 
     private func commitNewModel() {
@@ -114,14 +105,6 @@ struct EndpointSheet: View {
         guard !t.isEmpty else { return }
         onAddModel(t)
         newModel = ""
-    }
-
-    private func field<C: View>(_ label: String, @ViewBuilder _ content: () -> C) -> some View {
-        HStack(spacing: 10) {
-            Text(label).font(.system(size: 12)).foregroundColor(SettingsTheme.textSecondary)
-                .frame(width: 70, alignment: .leading)
-            content()
-        }
     }
 }
 
@@ -189,13 +172,13 @@ struct AccountSheet: View {
 
     private func run(populate: Bool) {
         guard !fetching else { return }
-        fetching = true; status = "测试中…"; statusColor = .yellow
+        fetching = true; status = "测试中…"; statusColor = SettingsTheme.textMuted
         let u = baseURL.trimmingCharacters(in: .whitespaces), k = apiKey.trimmingCharacters(in: .whitespaces)
         Task {
             do {
                 let m = try await ChatStore.fetchAvailableModels(baseURL: u, apiKey: k)
                 if populate { fetched = m }
-                status = "连接正常 · \(m.count) 个模型"; statusColor = SettingsTheme.success
+                status = "正常 · \(m.count) 个模型"; statusColor = SettingsTheme.success
             } catch {
                 status = "失败：\(error.localizedDescription)"; statusColor = SettingsTheme.danger
             }
@@ -210,27 +193,16 @@ struct TranslatePromptSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("翻译提示词").font(.system(size: 15, weight: .medium)).foregroundColor(SettingsTheme.text)
-            TextEditor(text: $settings.translatePrompt)
-                .font(.system(size: 12)).foregroundColor(SettingsTheme.text)
-                .scrollContentBackground(.hidden)
-                .frame(height: 180).padding(8)
-                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(SettingsTheme.bg))
-            HStack {
-                Text("{lang} 代表目标语言").font(.system(size: 12)).foregroundColor(SettingsTheme.textMuted)
-                Spacer()
+        SettingsSheet(title: "翻译提示词") {
+            SettingsCard {
+                CardTextEditor(placeholder: "", text: $settings.translatePrompt, height: 180)
+            }
+            SettingsNote(text: "{lang} 代表目标语言").padding(.top, -6)
+            SheetFooter {
                 TextButton(title: "恢复默认") { settings.translatePrompt = SettingsStore.defaultTranslatePrompt }
-                Button { dismiss() } label: {
-                    Text("完成").font(.system(size: 13, weight: .medium)).foregroundColor(.white)
-                        .padding(.horizontal, 16).padding(.vertical, 6)
-                        .background(Capsule().fill(SettingsTheme.accent))
-                }
-                .buttonStyle(.plain).keyboardShortcut(.defaultAction)
+                Spacer()
+                PrimaryButton(title: "完成") { dismiss() }
             }
         }
-        .padding(20).frame(width: 460)
-        .background(SettingsTheme.card)
-        .preferredColorScheme(.dark)
     }
 }

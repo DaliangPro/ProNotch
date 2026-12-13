@@ -74,6 +74,8 @@ enum PrefKey {
     static let chatBaseURL = "chatBaseURL"
     static let chatModel = "chatModel"
     static let chatThinkingEnabled = "chatThinkingEnabled"
+    /// 闪问思考强度（off / low / medium / high）；没存过时从 chatThinkingEnabled 迁移
+    static let chatThinkingLevel = "chatThinkingLevel"
 }
 
 /// 有默认值的设置项：默认值在此定义一次。

@@ -45,8 +45,12 @@ enum AppIconCache {
 final class LauncherStore: ObservableObject {
     @Published private(set) var pinned: [AppEntry] = []
     @Published private(set) var allApps: [AppEntry] = []
-    /// 搜索关键词（顶行搜索框与网格过滤共用，面板收起时清空）
-    @Published var searchText = ""
+    /// 搜索关键词（顶行搜索框与网格过滤共用，面板收起时清空）。
+    /// 只在真变了才通知：输入框聚焦、收起清空都会写回同一个值，
+    /// 用 @Published 每写一次就让上百个应用格子全部重算一遍（切页实测掉帧）
+    var searchText = "" {
+        willSet { if newValue != searchText { objectWillChange.send() } }
+    }
 
     /// 置顶区固定槽位数
     let maxPinned = 8

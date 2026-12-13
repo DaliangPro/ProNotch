@@ -6,7 +6,7 @@ struct AgentPage: View {
     @EnvironmentObject var settings: SettingsStore
     @EnvironmentObject var glow: GlowController
 
-    @State private var probeResults: [AgentProbeResult] = []   // 本地 Agent 检测结果（进页 / 点扫描时刷新）
+    @State private var probeResults: [AgentProbeResult] = []   // 本地 Agent 检测结果（进页 / 切回时刷新）
 
     /// 只列扫描发现的家（大梁老师定：没装就不出现选项）；已勾选但本体已卸载的仍显示，
     /// 留住关闭入口——否则它会在额度面板里留一个「无数据」的幽灵 tab 没处关
@@ -21,15 +21,13 @@ struct AgentPage: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            SettingsSectionHeader(text: "接入") {
-                IconButton(icon: "arrow.clockwise", help: "重新扫描本机 Agent") { rescan() }
-            }
+            SectionLabel(text: "接入", first: true)
             if visible.isEmpty {
                 SettingsCard {
                     Text("未检测到 Claude Code、Codex、Grok 或 Antigravity")
-                        .font(.system(size: 12)).foregroundColor(SettingsTheme.textMuted)
+                        .font(SettingsFont.caption).foregroundColor(SettingsTheme.textMuted)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 14).padding(.vertical, 12)
+                        .settingsRowPadding()
                 }
             } else {
                 HStack(spacing: 8) {
@@ -80,7 +78,9 @@ struct AgentPage: View {
                 SettingsRow(title: "菜单栏显示额度") { ThemedSwitch(isOn: $settings.showUsageInMenuBar) }
             }
         }
-        .onAppear(perform: rescan)   // 每次进本页都重新检测（stat 级零成本），列表始终反映本机现状
+        // 进本页、切回设置窗时都重新检测（stat 级零成本）：在终端装完新 Agent 切回来就能点亮
+        .onAppear(perform: rescan)
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in rescan() }
     }
 
     private func toggle(_ kind: AgentKind) {

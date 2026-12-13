@@ -20,7 +20,7 @@ struct ShortcutRecorderField: View {
             HStack(spacing: 6) {
                 Button { recording ? stop() : start() } label: {
                     Text(recording ? "按下快捷键…" : (shortcut?.display ?? "点击设置"))
-                        .font(.system(size: 12, weight: (shortcut != nil && !recording) ? .semibold : .regular))
+                        .font(shortcut != nil && !recording ? SettingsFont.label : SettingsFont.caption)
                         .foregroundColor(recording ? SettingsTheme.accent : SettingsTheme.text)
                         .frame(minWidth: 92)
                         .padding(.horizontal, 12).padding(.vertical, 5)
@@ -42,7 +42,7 @@ struct ShortcutRecorderField: View {
                 }
             }
             if let conflict {
-                Text("已被\(conflict)使用").font(.system(size: 11)).foregroundColor(SettingsTheme.danger)
+                Text("已被\(conflict)使用").font(SettingsFont.caption).foregroundColor(SettingsTheme.danger)
             }
         }
         .onDisappear(perform: stop)

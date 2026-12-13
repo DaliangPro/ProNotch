@@ -508,13 +508,18 @@ struct MarkdownTypography {
     var headingBottom: CGFloat { compact ? 0 : body * 0.65 }
 
     /// 标题字号。任务书 §7 定的是 22 / 19 / 17（正文 16），即 +6 / +3 / +1
+    /// 刘海紧凑档不分级：一律标题级 13（DS.title），窄带里三档标题只会让字号乱
     func heading(_ level: Int) -> CGFloat {
-        body + (level <= 1 ? 6 : (level == 2 ? 3 : 1))
+        if compact { return 13 }
+        return body + (level <= 1 ? 6 : (level == 2 ? 3 : 1))
     }
 
     /// 标题字重：H1/H2 约 650、H3 约 600（任务书 §7）。
     /// SwiftUI 没有 650 这一档，semibold(600) 与 bold(700) 之间取 semibold 更接近
-    func headingWeight(_ level: Int) -> Font.Weight { level <= 2 ? .bold : .semibold }
+    func headingWeight(_ level: Int) -> Font.Weight {
+        if compact { return .medium }
+        return level <= 2 ? .bold : .semibold
+    }
 
     /// 任务书 §7：列表项间距 6–8，缩进 1.35–1.5em
     var listItemSpacing: CGFloat { compact ? 3 : body * 0.44 }

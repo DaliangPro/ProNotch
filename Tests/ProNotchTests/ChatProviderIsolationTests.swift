@@ -296,21 +296,17 @@ final class ChatProviderIsolationTests: XCTestCase {
 
     func test发送中途切走_流式请求仍用发起时那套配置() async {
         seedProviders(current: idA)
-        // 池里没有 DeepSeek 服务商＝搜索 Key 为空：搜索会在本地直接抛错，不触网，但保留"搜索阶段"这段耗时
-        defaults.set(true, forKey: "chatWebSearchEnabled")
         let store = makeStore()
         await waitUntil("A 的 Key 回填完成") { store.apiKey == "key-A" }
 
-        transport.holdData = true            // 卡在查询改写这一步
+        // send() 只在同步段里拍下配置快照，真正的请求在随后的异步任务里才建；
+        // 紧接着切到 B，异步任务建请求时 Store 已经是 B 了——请求仍必须打向 A。
+        // （以前靠联网搜索的「判断」请求卡住中途；没配 DeepSeek 时现在整段跳过搜索，改用这条更直接的路）
         store.send("今天天气如何")
-        await waitUntil("查询改写已发出") { !self.transport.requests.isEmpty }
-
-        store.activateProvider(idB)          // 就在这时用户切到了 B
+        store.activateProvider(idB)
         await waitUntil("B 的 Key 回填完成") { store.apiKey == "key-B" }
-        transport.releaseData()
 
-        // 查询改写一次 + 流式一次，两次都属于这一轮对话
-        await waitUntil("流式请求发出") { self.transport.chatCalls().count >= 2 }
+        await waitUntil("流式请求发出") { self.transport.chatCalls().count >= 1 }
         for call in transport.chatCalls() {
             XCTAssertEqual(call.url, "https://a.example.com/v1/chat/completions",
                            "切走后建的请求仍必须打向 A 的端点")

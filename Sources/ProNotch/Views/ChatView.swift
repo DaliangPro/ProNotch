@@ -1,19 +1,5 @@
 import SwiftUI
 
-private extension View {
-    /// 闪问出场元素的通用动效：从下方 offset 处升起淡入，靠 delay 错峰（发牌节奏）。
-    /// 系统开了「减弱动态效果」就只留淡入，位移取消（任务书 §16.8 / §17.3）
-    func chatRise(_ played: Bool, offset: CGFloat, delay: Double,
-                  reduceMotion: Bool = false) -> some View {
-        self.offset(y: (played || reduceMotion) ? 0 : offset)
-            .opacity(played ? 1 : 0)
-            .animation(reduceMotion
-                       ? .easeOut(duration: 0.14).delay(delay)
-                       : .spring(response: 0.38, dampingFraction: 0.66).delay(delay),
-                       value: played)
-    }
-}
-
 /// 会话栏 / 对话窗的统一底板：圆角 + 浅填充，靠底色给左右两块明确边界（不描边，
 /// 整个界面不用线条分区——大梁老师 2026-12-12）
 private struct ChatPanelFrame: ViewModifier {
@@ -99,6 +85,7 @@ struct ChatView: View {
 
     /// 窗口宿主专用：内容列宽度冻结（拖缩期间，见 ChatWindowController.contentFrozen）
     @Environment(\.chatContentFrozen) private var contentFrozen
+    @Environment(\.notchPageShown) private var pageShown
     /// 冻结那一刻的内容列宽；nil = 不冻。frame(width: nil) 是空操作，恰好当开关用
     @State private var frozenContentWidth: CGFloat?
     /// 冻结期间量到的最新值寄存处（引用类型、无 @Published：写它不触发任何视图更新）。
@@ -117,8 +104,9 @@ struct ChatView: View {
     @State private var composerHeight: CGFloat = 0
     /// 正文的左右留白，**比输入块大一档**（大梁老师 2026-07-31）：
     /// 正文区因此比输入框窄，缩在它里面——一眼看到的那条边界线就只有输入框那一条。
-    /// 我第一版理解反了做成了「正文更宽」，正文反而戳出输入框之外，边界成了两条
-    private var textInset: CGFloat { sideInset + 16 }
+    /// 我第一版理解反了做成了「正文更宽」，正文反而戳出输入框之外，边界成了两条。
+    /// 多出的这一档取 12＝输入框内边距：正文左边与输入框里的文字落在同一条竖线上（2026-12-12）
+    private var textInset: CGFloat { sideInset + 12 }
 
     /// 量出来的布局值（视口高、输入块高、窗宽）统一从这里落盘：
     /// **取整、变了才写、下一圈 runloop 再写**。
@@ -153,9 +141,14 @@ struct ChatView: View {
     /// 每段对话固定的系统开场白（纯 UI 引导语，不进 store、不发给 API）
     private static let greeting = ChatMessage(role: .assistant, content: "想和我聊点什么？")
 
+    /// 是否走正常对话界面。`-chatUnconfigured` 只给离屏渲染用：不动存着的 Key，强制看未配置页
+    private var configured: Bool {
+        store.isConfigured && !CommandLine.arguments.contains("-chatUnconfigured")
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            if store.isConfigured, !host.inNotch {
+            if configured, !host.inNotch {
                 // 独立窗口：单栏。大梁老师定——这扇窗专管「问一句」，
                 // 历史对话在刘海的闪问页里看，不必在这儿再摆一列
                 // maxHeight 必须给：不给的话消息区只占内容高度，输入框紧跟其后，
@@ -233,24 +226,20 @@ struct ChatView: View {
                         frozenMeasures.window = nil
                     }
                 }
-            } else if store.isConfigured {
+            } else if configured {
                 // 左栏会话导航 + 右栏对话窗（大梁老师定的双栏结构）
                 HStack(spacing: 0) {
                     // 左框：会话记录
+                    // 左栏直接落在刘海黑底上，不套底板：页面只有「黑底 → 对话卡 → 输入框 / 我的消息」两层
                     ConversationSidebar()
                         .frame(width: CGFloat(sidebarWidth))
                         .frame(maxHeight: .infinity)
-                        .modifier(ChatPanelFrame(bordered: host.inNotch))
-                        .chatRise(entrancePlayed, offset: 16, delay: 0, reduceMotion: reduceMotion)
                     sidebarDivider
                     // 右框：对话窗（消息区 + 输入框）。气泡在 messageList 内逐条发牌，
                     // 输入框等最后一张牌落定后再弹（像键盘弹出收尾）
                     VStack(alignment: .leading, spacing: 8) {
                         messageList
                         inputBar
-                            .chatRise(entrancePlayed, offset: 24,
-                                      delay: dealDelay(store.messages.count) + 0.08,
-                                      reduceMotion: reduceMotion)
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .padding(.horizontal, host.inNotch ? 10 : 16)
@@ -259,19 +248,22 @@ struct ChatView: View {
                 }
                 .frame(maxHeight: .infinity)
             } else {
-                // 未配置：引导去应用「设置 → AI 闪问」填接口（刘海内不再放设置表单）
+                // 未配置：引导去应用「设置 → AI」填接口（刘海内不再放设置表单）
                 chatUnconfiguredGuide
             }
         }
         // 左右留白对齐全局基准线（见 ExpandedContentView.pageHInset）
         .padding(.horizontal, host.inNotch ? ExpandedContentView.pageHInset : 0)
+        .padding(.vertical, host.inNotch ? ExpandedContentView.pageVInset : 0)
+        // 出场只有整页一次淡入（大梁老师 2026-12-12：原先侧栏升起、消息逐条发牌、
+        // 输入框最后弹出，太花哨）。不上浮、不错峰，与其他页的克制节奏一致
+        .opacity(entrancePlayed ? 1 : 0)
+        .animation(.easeOut(duration: 0.2), value: entrancePlayed)
         // 独立窗口传 true：那边 isExpanded 是刘海的状态，等它等不到，整页会停在透明
-        // 刘海：切页进来内容即现，发牌只在展开那一下播（大梁老师 2026-07-31）；
-        // 独立窗口保持首开播出场
-        .pageEntrance($entrancePlayed, active: host.inNotch ? nil : true,
-                      replayOnRemount: !host.inNotch)
+        .pageEntrance($entrancePlayed, active: host.inNotch ? nil : true)
         .onAppear {
-            store.checkConnectivity()
+            // 刘海里这页会被预先建好（收着、藏着），那时不必去测连通
+            if !host.inNotch || (vm.isExpanded && pageShown) { store.checkConnectivity() }
             installPasteMonitor()
             installScrollMonitor()
         }
@@ -281,8 +273,18 @@ struct ChatView: View {
             if let monitor = pasteMonitor { NSEvent.removeMonitor(monitor); pasteMonitor = nil }
             if let monitor = scrollMonitor { NSEvent.removeMonitor(monitor); scrollMonitor = nil }
         }
+        // 刘海里四页常驻：切进来测连通；切走交出输入焦点，否则在启动台打字会打进藏着的闪问输入框
+        .onChange(of: pageShown) { _, shown in
+            if shown {
+                store.checkConnectivity()
+            } else {
+                inputFocused = false
+                vm.keyboardHold = false
+            }
+        }
         // 悬停分隔线时被收起：onHover(false) 不会再来，补一次收光标防残留
         .onChange(of: vm.isExpanded) { _, expanded in
+            if host.inNotch, expanded, pageShown { store.checkConnectivity() }
             if host.inNotch, !expanded {
                 setDividerCursor(false)
                 dividerHover = false
@@ -291,23 +293,12 @@ struct ChatView: View {
         }
     }
 
-    /// 未配置态：刘海内不再放设置表单，改为引导跳应用「设置 → AI 闪问」页
+    /// 未配置态：刘海内不再放设置表单，改为引导跳应用「设置 → AI」页
     private var chatUnconfiguredGuide: some View {
-        VStack(spacing: 10) {
-            Image(systemName: "wand.and.stars")
-                .font(.system(size: 24)).foregroundColor(.white.opacity(0.3))
-            Text(store.providers.count > 1 ? "这套配置还没填 Key" : "还没配置 AI 接口")
-                .font(.system(size: 12)).foregroundColor(.white.opacity(0.65))
-            Text(store.providers.count > 1
-                 ? "在下方切到已配好的那套，或去「设置 → AI 闪问」补全这套"
-                 : "在「设置 → AI 闪问」填入 API 地址、Key 和模型即可开聊")
-                .font(.system(size: 10.5)).foregroundColor(.white.opacity(0.4))
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
-            // 多套配置时把切换器摆在这儿：未配置态不显示输入框，输入框里那份够不着
-            if store.providers.count > 1 {
-                ModelSwitcher()
-            }
+        // 只留两样：一句提示、一个去设置（大梁老师 2026-12-12 定）
+        VStack(spacing: 12) {
+            Text("还没有配置 API Key")
+                .font(DS.body).foregroundColor(DS.ink2)
             Button {
                 settings.pendingSection = SettingsSection.ai.rawValue
                 quickActions.openAppSettings()
@@ -315,7 +306,7 @@ struct ChatView: View {
                 if host.inNotch { vm.collapseNow() } else { ChatWindowController.shared.hide() }
             } label: {
                 Text("去设置")
-                    .font(.system(size: 11, weight: .medium))
+                    .font(DS.secondary)
                     .foregroundColor(.white.opacity(0.9))
                     .padding(.horizontal, 16).padding(.vertical, 6)
                     .background(Capsule().fill(Color.white.opacity(0.14)))
@@ -324,7 +315,6 @@ struct ChatView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .padding(.horizontal, edgeInset)
-        .chatRise(entrancePlayed, offset: 16, delay: 0, reduceMotion: reduceMotion)
     }
 
     /// 可拖拽的侧栏分隔线：1pt 视觉线 + 7pt 热区，悬停变左右箭头光标，拖动调宽 150–300
@@ -423,17 +413,6 @@ struct ChatView: View {
         }
     }
 
-    /// 只错峰视口附近的最后几条：滚动停在底部，更早的消息在视口外，
-    /// 与侧栏同批直接就位；错峰太多条只会拖长收尾
-    private static let dealWindow = 4
-
-    /// 发牌延迟：chronoIndex 为时序序号（0 = 开场白），窗口内每条隔 0.06s 依次浮入
-    private func dealDelay(_ chronoIndex: Int) -> Double {
-        let total = store.messages.count + 1   // 含开场白
-        let windowStart = max(0, total - Self.dealWindow)
-        return 0.05 + 0.06 * Double(max(0, chronoIndex - windowStart))
-    }
-
     private var messageList: some View {
         ScrollViewReader { proxy in
             ScrollView(showsIndicators: false) {
@@ -454,7 +433,6 @@ struct ChatView: View {
                     if host.inNotch {
                         MessageBubble(message: Self.greeting, streaming: false, searching: false,
                                       windowStyle: false)
-                            .chatRise(entrancePlayed, offset: 14, delay: dealDelay(0), reduceMotion: reduceMotion)
                     }
                     // 超长对话只渲染最近一段（大梁老师 2026-07-31「还是卡顿」后定）：
                     // 消息列表已是全量渲染（Lazy 会卡死，不能回去），几百条的老对话
@@ -469,7 +447,7 @@ struct ChatView: View {
                             shownLimit += Self.earlierChunk(inNotch: host.inNotch)
                         } label: {
                             Text("显示更早的 \(min(hiddenCount, Self.earlierChunk(inNotch: host.inNotch))) 条")
-                                .font(.system(size: host.inNotch ? 10 : 11, weight: .medium))
+                                .font(DS.secondary)
                                 .foregroundStyle(MarkdownTypography.textSecondary)
                                 .padding(.horizontal, host.inNotch ? 9 : 12)
                                 .padding(.vertical, host.inNotch ? 4 : 6)
@@ -491,23 +469,22 @@ struct ChatView: View {
                                       windowStyle: !host.inNotch,
                                       // 只有最后一条能重来：重生成会丢掉这条与它上面那问，
                                       // 中间某条重来会把后面的对话一起截断（任务书 §8.4 没要求那样）
-                                      onRegenerate: (!host.inNotch && !store.isStreaming
+                                      onRegenerate: (!store.isStreaming
                                           && message.id == store.messages.last?.id)
                                           ? { store.regenerateLast() } : nil)
-                            .chatRise(entrancePlayed, offset: 14, delay: dealDelay(i + 1), reduceMotion: reduceMotion)
                     }
                     if let error = store.errorText {
                         // 失败必须在界面上可见、且能重试；用户原文保留在会话里不清空
                         //（任务书 §14.6）
                         HStack(alignment: .firstTextBaseline, spacing: 10) {
                             Text(error)
-                                .font(.system(size: host.inNotch ? 10 : 12))
+                                .font(host.inNotch ? DS.secondary : DS.body)
                                 .foregroundColor(.red.opacity(0.85))
                                 .fixedSize(horizontal: false, vertical: true)
                             if !host.inNotch, !store.isStreaming {
                                 Button { store.retryLast() } label: {
                                     Text("重试")
-                                        .font(.system(size: 12, weight: .medium))
+                                        .font(DS.body)
                                         .foregroundStyle(.white.opacity(0.9))
                                         .padding(.horizontal, 10).padding(.vertical, 3)
                                         .background(Capsule().fill(Color.white.opacity(0.12)))
@@ -520,7 +497,7 @@ struct ChatView: View {
                     // 提醒不是报错（如模型不支持关深度思考）：回复照常出，用灰橙色说一句就够
                     if let notice = store.noticeText {
                         Text(notice)
-                            .font(.system(size: 10))
+                            .font(DS.secondary)
                             .foregroundColor(.orange.opacity(0.75))
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
@@ -627,40 +604,52 @@ struct ChatView: View {
 
     private var inputBar: some View {
         HStack(alignment: .bottom, spacing: 8) {   // 输入框长高时按钮贴底（IM 习惯）
-            // 模型切换收进输入框（2026-12-12 两排合一后顶排不再放页面控件），与独立窗口同一位置。
-            // 多套配置时常驻（哪怕当前套没 Key），好让用户直接切到配好的那套
-            if store.isConfigured || store.providers.count > 1 {
-                ModelSwitcher(dropUp: true)
-            }
-            if store.isConfigured {
-                ConnectivityLight()
-            }
-            Button {
-                store.webSearchEnabled.toggle()
-            } label: {
-                Image(systemName: "globe")
-                    .font(.system(size: 13))
-                    .foregroundColor(store.webSearchEnabled ? DS.accent : .white.opacity(0.35))
-            }
-            .buttonStyle(.plain)
-            // 用自绘气泡而非 .help：刘海是非激活面板，系统 tooltip 在这儿根本不弹
-            .notchTip(ChatComposer.ToolToggle.webSearch.hint(on: store.webSearchEnabled),
-                      edge: .aboveLeading)
-            // 深度思考随手开关，跟地球图标同一排——都是「这一问怎么答」的即时选择
-            Button {
-                store.thinkingEnabled.toggle()
-            } label: {
-                ThinkingBubbleIcon()
-                    .foregroundColor(store.thinkingEnabled ? DS.accent : .white.opacity(0.35))
-            }
-            .buttonStyle(.plain)
-            .notchTip(ChatComposer.ToolToggle.thinking.hint(on: store.thinkingEnabled),
-                      edge: .aboveLeading)
             if let data = store.draftAttachment, let img = NSImage(data: data) {
                 ChatComposer.AttachmentBar(image: img, compact: true) {
                     store.draftAttachment = nil
                 }
             }
+            // 输入在最左、占满；右侧依次是联网、模型（含思考强度）、发送（2026-12-12）
+            draftField
+            // 连通灯只在连不上时出现：正常时它不需要你做任何决定
+            if store.isConfigured, case .failed = store.connectivity {
+                ConnectivityLight()
+            }
+            // 联网搜索只认 DeepSeek 的 Key：没配 DeepSeek 就不给这个开关（以前能开、一搜就失败）
+            // 刘海里保持一颗光图标（大梁老师 2026-12-12：联网图标保持原样）
+            if store.deepSeekProvider != nil {
+                Button {
+                    store.webSearchEnabled.toggle()
+                } label: {
+                    Image(systemName: "globe")
+                        .font(.system(size: 13))
+                        .foregroundColor(store.webSearchEnabled ? DS.accent : .white.opacity(0.35))
+                        .frame(height: Self.composerRow)
+                }
+                .buttonStyle(.plain)
+                // 用自绘气泡而非 .help：刘海是非激活面板，系统 tooltip 在这儿根本不弹
+                .notchTip(ChatComposer.ToolToggle.webSearch.hint(on: store.webSearchEnabled),
+                          edge: .aboveLeading)
+            }
+            // 多套配置时常驻（哪怕当前套没 Key），好让用户直接切到配好的那套
+            if store.isConfigured || store.providers.count > 1 {
+                ModelSwitcher(alignTrailing: true)
+            }
+            sendOrStop
+        }
+        // 这一份**只给刘海用**：独立窗走的是下面的 `windowComposer`
+        //（分支在 body 里，`if store.isConfigured, !host.inNotch` 先把独立窗吃掉了）
+        .padding(.horizontal, Self.composerTextInset)
+        .padding(.vertical, 4)
+        .background(RoundedRectangle(cornerRadius: 10).fill(Color.white.opacity(0.08)))
+    }
+
+    /// 刘海输入框一行的高度：与 ModelSwitcher 的胶囊高 28 一致，整行同一条中线
+    private static let composerRow: CGFloat = 28
+    /// 刘海输入框左右内边距；AI 回答的正文也按它往里收，两处文字同一条竖线
+    static let composerTextInset: CGFloat = 10
+
+    private var draftField: some View {
             // 默认单行、随内容增长到最多 6 行：粘贴带换行的内容也能看全
             TextField("", text: $store.draftMessage,
                       prompt: Text(ChatComposer.notchPlaceholder)
@@ -668,8 +657,10 @@ struct ChatView: View {
                       axis: .vertical)
                 .textFieldStyle(.plain)
                 .lineLimit(1...6)
-                .font(.system(size: 12))
+                .font(DS.body)
                 .foregroundColor(.white)
+                // 单行时与右侧 28 高的模型胶囊、开关同一条中线；多行时自然长高
+                .frame(minHeight: Self.composerRow)
                 .focused($inputFocused)
                 .onSubmit { sendDraft() }
                 .onKeyPress(.return, phases: .down) { press in
@@ -685,6 +676,10 @@ struct ChatView: View {
                 .onChange(of: store.draftMessage) { _, _ in syncKeyboardHold() }
                 .onChange(of: store.isStreaming) { _, _ in syncKeyboardHold() }
                 .onChange(of: store.focusInputTick) { _, _ in inputFocused = true }
+    }
+
+    @ViewBuilder
+    private var sendOrStop: some View {
             if store.isStreaming {
                 Button {
                     store.stopStreaming()
@@ -692,6 +687,7 @@ struct ChatView: View {
                     Image(systemName: "stop.circle.fill")
                         .font(.system(size: 16))
                         .foregroundColor(.white.opacity(0.7))
+                        .frame(height: Self.composerRow)
                 }
                 .buttonStyle(.plain)
                 // 系统 tooltip 在刘海这种非激活面板里不弹，跟旁边两个开关一样走自绘气泡
@@ -703,25 +699,17 @@ struct ChatView: View {
                 Button {
                     sendDraft()
                 } label: {
+                    // 有内容才亮成强调色：一眼看出「现在能发」
                     Image(systemName: "arrow.up.circle.fill")
                         .font(.system(size: 16))
-                        .foregroundColor(sendable ? .white.opacity(0.8) : .white.opacity(0.25))
+                        .foregroundColor(sendable ? DS.accent : .white.opacity(0.25))
+                        .frame(height: Self.composerRow)
                 }
                 .buttonStyle(.plain)
                 .disabled(!sendable)
                 .notchTip("发送 Enter", edge: .aboveLeading)
                 .accessibilityLabel("发送")
             }
-        }
-        // 这一份**只给刘海用**：独立窗走的是下面的 `windowComposer`
-        //（分支在 body 里，`if store.isConfigured, !host.inNotch` 先把独立窗吃掉了）。
-        // 原先这儿还留着 `host.inNotch ? 10 : 14` 和一整套 else 胶囊背景，
-        // 注释也写着「独立窗口改成悬浮胶囊」——那些分支永远不会执行，
-        // 描述的还是个不存在的事实。我这次排查就是被它带偏，
-        // 以为改这一份能改到独立窗（大梁老师 2026-08-08）
-        .padding(.horizontal, 10)
-        .padding(.vertical, 6)
-        .background(RoundedRectangle(cornerRadius: 10).fill(Color.white.opacity(0.08)))
     }
 
     /// 独立窗口的输入区：一个块，**模型选择器就在里面**。
@@ -746,7 +734,8 @@ struct ChatView: View {
                 .lineLimit(1...8)
                 // 单行时也留出 32 的高度：输入区太扁，光标像贴在边上（大梁老师 2026-07-31）
                 .frame(minHeight: 32, alignment: .topLeading)
-                .font(.system(size: 14))
+                // 与消息正文同字号同字重：输进去什么样，发出去就什么样
+                .font(.system(size: 16, weight: .light))
                 .foregroundStyle(.primary)
                 .focused($inputFocused)
                 .onSubmit { sendDraft() }
@@ -761,18 +750,13 @@ struct ChatView: View {
                 .onChange(of: store.focusInputTick) { _, _ in inputFocused = true }
                 .padding(.top, 2)
             HStack(spacing: 7) {
-                ModelSwitcher(dropUp: true, handlesShortcut: true)
-                // 图标与刘海用同一套（大梁老师定）：地球 + 那张思考气泡原件，
-                // 同一个功能在两处不该长两个样
-                // 中文加回来，并且深度思考在前、联网在后（大梁老师 2026-07-31 两次调整：
-                // 先去字只留图标，再改回带字并互换位置）
-                windowToolChip(.thinking, on: store.thinkingEnabled,
-                               action: { store.thinkingEnabled.toggle() }) {
-                    ThinkingBubbleIcon(side: 15)
-                }
-                windowToolChip(.webSearch, on: store.webSearchEnabled,
-                               action: { store.webSearchEnabled.toggle() }) {
-                    Image(systemName: "globe").font(.system(size: 13))
+                // 模型胶囊兼管思考强度（点开的面板里选），与刘海同一个零件
+                ModelSwitcher(handlesShortcut: true)
+                if store.deepSeekProvider != nil {
+                    windowToolChip(.webSearch, on: store.webSearchEnabled,
+                                   action: { store.webSearchEnabled.toggle() }) {
+                        Image(systemName: "globe").font(.system(size: 13))
+                    }
                 }
                 Spacer(minLength: 4)
                 if store.isStreaming {
@@ -870,7 +854,7 @@ private struct ConversationSidebar: View {
 
     var body: some View {
         VStack(spacing: 4) {
-            NewConversationButton { store.newConversation() }
+            NewConversationHeader { store.newConversation() }
             ScrollView(showsIndicators: false) {
                 VStack(spacing: 2) {
                     ForEach(store.sortedConversations) { conv in
@@ -885,36 +869,38 @@ private struct ConversationSidebar: View {
                 .padding(.bottom, 2)
             }
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 8)
+        // 不套底板后左缘直接压在全局基准线上（选中底色从基准线起，文字再缩进 8）
+        .padding(.trailing, 6)
     }
 }
 
-private struct NewConversationButton: View {
+/// 左栏标题行：「对话」+ 右侧加号新建（新增统一用加号，不再是整行按钮）
+private struct NewConversationHeader: View {
     let action: () -> Void
     @State private var hovering = false
 
     var body: some View {
-        Button(action: action) {
-            HStack(spacing: 5) {
+        HStack {
+            Text("对话").font(DS.secondary).foregroundColor(DS.ink3)
+            Spacer()
+            Button(action: action) {
                 Image(systemName: "plus")
-                    .font(.system(size: 9.5, weight: .semibold))
-                Text("新对话")
-                    .font(.system(size: 11, weight: .medium))
+                    .font(.system(size: 13))
+                    .foregroundColor(.white.opacity(hovering ? 0.92 : 0.6))
+                    .frame(width: 24, height: 24)
+                    .background(Circle().fill(Color.white.opacity(hovering ? 0.08 : 0)))
+                    .contentShape(Circle())
             }
-            .foregroundColor(.white.opacity(hovering ? 0.9 : 0.65))
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 6)
-            .background(RoundedRectangle(cornerRadius: 7, style: .continuous)
-                .fill(Color.white.opacity(hovering ? 0.13 : 0.07)))
-            .contentShape(Rectangle())
+            .buttonStyle(.plain)
+            .onHover { hovering = $0 }
+            .notchTip("新对话", edge: .below)
+            .accessibilityLabel("新对话")
         }
-        .buttonStyle(.plain)
-        .onHover { hovering = $0 }
+        .padding(.leading, 8)
     }
 }
 
-/// 侧栏一行会话：标题 + 相对时间；点击切换，悬停出删除，流式回复中显示菊花
+/// 侧栏一行会话：只显示标题；点击切换，悬停出删除，流式回复中显示菊花
 private struct ConversationRow: View {
     let conv: ChatConversation
     let isCurrent: Bool
@@ -927,7 +913,7 @@ private struct ConversationRow: View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 4) {
                 Text(conv.title.isEmpty ? "新对话" : conv.title)
-                    .font(.system(size: 11, weight: isCurrent ? .medium : .regular))
+                    .font(DS.body)
                     .foregroundColor(.white.opacity(isCurrent ? 0.92 : 0.6))
                     .lineLimit(1)
                 Spacer(minLength: 0)
@@ -943,28 +929,14 @@ private struct ConversationRow: View {
                     .help("删除该对话")
                 }
             }
-            Text(Self.timeText(conv.updatedAt))
-                .font(.system(size: 8.5))
-                .foregroundColor(.white.opacity(0.3))
         }
         .padding(.horizontal, 8)
-        .padding(.vertical, 5)
+        .padding(.vertical, 6)
         .background(RoundedRectangle(cornerRadius: 7, style: .continuous)
             .fill(Color.white.opacity(isCurrent ? 0.12 : (hovering ? 0.06 : 0))))
         .contentShape(Rectangle())
         .onTapGesture(perform: select)
         .onHover { hovering = $0 }
-    }
-
-    private static func timeText(_ d: Date) -> String {
-        let s = Int(Date().timeIntervalSince(d))
-        if s < 90 { return "刚刚" }
-        if s < 3600 { return "\(s / 60) 分钟前" }
-        if s < 86400 { return "\(s / 3600) 小时前" }
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "zh_CN")
-        f.dateFormat = "M月d日"
-        return f.string(from: d)
     }
 }
 
@@ -1020,7 +992,7 @@ private struct WindowToolChip<Icon: View>: View {
             // 与模型胶囊同高 28、同圆角、静态无底色——三个控件仍是同一套容器语言
             HStack(spacing: 5) {
                 icon()
-                Text(title).font(.system(size: 11.5))
+                Text(title).font(DS.secondary)
             }
             .foregroundStyle(on ? AnyShapeStyle(accent)
                                 : AnyShapeStyle(MarkdownTypography.textSecondary))
@@ -1067,9 +1039,9 @@ private struct MessageBubble: View {
     /// 「重新生成」由外面接：Store 的动作不该埋在气泡里
     var onRegenerate: (() -> Void)?
 
-    /// 独立窗口里的 AI 回答：不套气泡，直接落在画布上（任务书 §8.1）。
-    /// 刘海仍保留淡框——那儿是窄带，没有背景就分不出一条条消息
-    private var flatOnCanvas: Bool { windowStyle && message.role == .assistant }
+    /// AI 回答不套气泡，直接落在画布上（任务书 §8.1）。刘海也一样（大梁老师 2026-12-12 定）：
+    /// 对话卡里再套灰气泡就是三层套娃；只留我的消息是右侧气泡，谁说的照样一眼分清
+    private var flatOnCanvas: Bool { message.role == .assistant }
 
     /// 这条消息用哪套排版度量。刘海走紧凑档，独立窗口走舒适档
     private var type: MarkdownTypography {
@@ -1087,7 +1059,7 @@ private struct MessageBubble: View {
                         ProgressView()
                             .controlSize(.small)
                         Text(searching ? "正在联网搜索…" : "正在生成…")
-                            .font(.system(size: windowStyle ? 12.5 : 11))
+                            .font(windowStyle ? .system(size: 13) : DS.secondary)
                             .foregroundColor(.white.opacity(windowStyle ? 0.64 : 0.5))
                     }
                     .padding(4)
@@ -1098,15 +1070,25 @@ private struct MessageBubble: View {
                     VStack(alignment: .leading, spacing: windowStyle ? 8 : 4) {
                         if windowStyle, message.role == .assistant {
                             metaLine
-                        } else if let count = message.searchResultCount {
-                            // 刘海仍是原来那条紧凑提示
-                            HStack(spacing: 3) {
-                                Image(systemName: "globe")
-                                    .font(.system(size: 9))
-                                Text("已参考 \(count) 条搜索结果")
-                                    .font(DS.caption)
+                        } else if let count = message.searchResultCount, count > 0 {
+                            // 刘海：真搜了才有这一行，点开展开来源（以前只报个数、看不到是哪些）
+                            Button {
+                                withAnimation(.easeOut(duration: 0.17)) { sourcesExpanded.toggle() }
+                            } label: {
+                                HStack(spacing: 3) {
+                                    Text("参考了 \(count) 个来源")
+                                    if message.sources?.isEmpty == false {
+                                        Image(systemName: "chevron.right")
+                                            .font(.system(size: 8))
+                                            .rotationEffect(.degrees(sourcesExpanded ? 90 : 0))
+                                    }
+                                }
+                                .font(DS.secondary)
+                                .foregroundColor(DS.ink3)
+                                .contentShape(Rectangle())
                             }
-                            .foregroundColor(DS.ink3)
+                            .buttonStyle(.plain)
+                            .disabled(message.sources?.isEmpty != false)
                         }
                         if let data = message.imageData, let img = NSImage(data: data) {
                             Image(nsImage: img).resizable().scaledToFit()
@@ -1117,11 +1099,11 @@ private struct MessageBubble: View {
                             // AI 回复按 Markdown 排版；用户消息保持纯文本
                             // 窗口里正文 14 / 段距 12 / 行距 6；刘海保持原来的紧凑
                             MarkdownMessageView(text: message.content, type: type)
-                            if windowStyle, sourcesExpanded, let sources = message.sources,
-                               !sources.isEmpty {
+                            if sourcesExpanded, let sources = message.sources, !sources.isEmpty {
                                 sourcePanel(sources)
                             }
-                            if windowStyle, !streaming, !message.content.isEmpty {
+                            // 复制 / 重新生成：刘海与独立窗口都有，悬停这条回答才显出来
+                            if !streaming, !message.content.isEmpty {
                                 actionRow
                             }
                         } else if !message.content.isEmpty {
@@ -1146,6 +1128,9 @@ private struct MessageBubble: View {
             // 只有代码块 / 表格 / 引用 / 来源这类才用局部卡片。
             // 用户消息仍是右侧气泡——一眼认出哪句是自己问的（任务书 §3.1.4）
             .padding(.horizontal, flatOnCanvas ? 0 : (windowStyle ? 14 : type.bubbleH))
+            // 刘海：AI 回答往里收一个输入框内边距，正文与输入框里的占位符落在同一条竖线上
+            // （大梁老师：容器内外的文字要竖向对齐）
+            .padding(.leading, flatOnCanvas && !windowStyle ? ChatView.composerTextInset : 0)
             .padding(.vertical, flatOnCanvas ? 0 : (windowStyle ? 10 : type.bubbleV))
             .background {
                 if flatOnCanvas {
@@ -1177,7 +1162,7 @@ private struct MessageBubble: View {
         if !parts.isEmpty {
             HStack(spacing: 6) {
                 Text(parts.joined(separator: " · "))
-                    .font(.system(size: 12, weight: .medium))
+                    .font(DS.body)
                 if let sources = message.sources, !sources.isEmpty {
                     Button {
                         withAnimation(.easeOut(duration: 0.17)) { sourcesExpanded.toggle() }
@@ -1214,12 +1199,12 @@ private struct MessageBubble: View {
                 } label: {
                     HStack(alignment: .top, spacing: 8) {
                         Text("\(index + 1)")
-                            .font(.system(size: 11, weight: .medium))
+                            .font(DS.secondary)
                             .foregroundStyle(MarkdownTypography.textTertiary)
                             .frame(width: 16, alignment: .trailing)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(source.title)
-                                .font(.system(size: 12.5))
+                                .font(DS.body)
                                 .foregroundStyle(.white.opacity(0.88))
                                 .lineLimit(2)
                                 .multilineTextAlignment(.leading)
@@ -1229,7 +1214,7 @@ private struct MessageBubble: View {
                                 .filter { !$0.isEmpty }.joined(separator: " · ")
                             if !sub.isEmpty {
                                 Text(sub)
-                                    .font(.system(size: 11))
+                                    .font(DS.secondary)
                                     .foregroundStyle(MarkdownTypography.textTertiary)
                             }
                         }
@@ -1250,7 +1235,7 @@ private struct MessageBubble: View {
             if sources.count > 5, !showAllSources {
                 Button { showAllSources = true } label: {
                     Text("查看全部 \(sources.count) 个")
-                        .font(.system(size: 12, weight: .medium))
+                        .font(DS.body)
                         .foregroundStyle(MarkdownTypography.textSecondary)
                         .padding(.horizontal, 10).padding(.vertical, 8)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -1289,7 +1274,8 @@ private struct MessageBubble: View {
             Image(systemName: icon)
                 .font(.system(size: 11))
                 .foregroundStyle(MarkdownTypography.textSecondary)
-                .frame(width: 26, height: 26)          // 热区 ≥ 26，够点
+                // 热区 ≥ 26 够点；刘海里收到 22，免得每条回答下面空一大截
+                .frame(width: windowStyle ? 26 : 22, height: windowStyle ? 26 : 22)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -1299,23 +1285,3 @@ private struct MessageBubble: View {
 }
 
 
-/// 深度思考图标：大梁老师提供的思考气泡原图（bundle 资源），
-/// 模板渲染跟随前景色（开＝青、关＝灰）
-private struct ThinkingBubbleIcon: View {
-    /// 画布边长。刘海是 16——本原件内容只占画布 86% 高，16 才与旁边 13pt 的地球
-    /// 实际等大（换原件要重算，别照抄）。窗口胶囊里地球是 12pt，按同比例取 14
-    var side: CGFloat = 16
-
-    var body: some View {
-        if let img = NSImage(named: "TabIconThinking") {
-            Image(nsImage: img)
-                .renderingMode(.template)
-                .resizable()
-                .scaledToFit()
-                .frame(width: side, height: side)
-        } else {
-            // swift run 裸二进制无 bundle 资源时兜底
-            Image(systemName: "brain").font(.system(size: 13))
-        }
-    }
-}

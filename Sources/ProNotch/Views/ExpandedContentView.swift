@@ -14,9 +14,12 @@ struct ExpandedContentView: View {
     /// 实际渲染的页。所有切换入口（点击/横滑/程序化）都改 activeTab，
     /// 由 onChange 统一包 withAnimation 更新它——胶囊滑动、页面过渡一处驱动
     @State private var displayedTab: NotchViewModel.Tab?
-    /// 页面过渡位移：正 = 往 tabOrder 右侧切，新页从右滑入、旧页往左滑出。
-    /// 位移刻意轻（28pt）——切页的主角是各页自己的内容出场动画
-    @State private var slideDX: CGFloat = 28
+    /// 已建好的页。四页建好后都常驻不销毁（2026-12-12 大梁老师反馈切页卡）：
+    /// 切页重建实测启动台 46–182ms、组件 36–73ms、闪问约 245ms，
+    /// 常驻后切页只改透明度和位移
+    @State private var mountedTabs: Set<NotchViewModel.Tab> = []
+    /// 各页藏起时停在哪一侧：新页从切换方向滑入，旧页往反方向滑出（28pt 轻位移）
+    @State private var pageDX: [NotchViewModel.Tab: CGFloat] = [:]
 
     private var shownTab: NotchViewModel.Tab { displayedTab ?? vm.activeTab }
 
@@ -24,6 +27,8 @@ struct ExpandedContentView: View {
     /// 使页内容左缘对齐启动台网格图标视觉左缘（43，大梁老师定的全局基准线），
     /// 右缘同步收进、左右对称（960−43=917）
     static let pageHInset: CGFloat = 23
+    /// 各功能页内容的上下留白：四页同一条上边线、同一条下边线，切页时内容区不忽高忽低
+    static let pageVInset: CGFloat = 14
     /// 顶行/标签行的行内边距（离屏渲染实测校准）：负 padding 胶囊按钮的可见胶囊
     /// 比布局框每边多凸 3pt，leading 26 恰好让首颗胶囊左缘压在 43 基准线上；
     /// 行尾是普通胶囊（深浅色切换等），trailing 23 让其右缘压在 917 对称线上
@@ -89,24 +94,21 @@ struct ExpandedContentView: View {
             .padding(.trailing, rowTrailing)
             .zIndex(1)   // 抬高：页签与按钮的悬停气泡往下弹进内容区，不抬会被内容页盖住
 
-            // ZStack 让过渡期间新旧两页共存：新页顺切换方向滑入淡入，旧页同向滑出淡出
+            // 四页叠在一起常驻，过渡期间新旧两页共存：新页滑入淡入，旧页滑出淡出
             ZStack {
-                Group {
-                    switch shownTab {
-                    case .launcher:
-                        LauncherView()
-                    case .chat:
-                        ChatView()
-                    case .usage:
-                        UsageView()
-                    case .widgets:
-                        WidgetsView()
+                ForEach(NotchViewModel.Tab.allCases, id: \.self) { tab in
+                    if mountedTabs.contains(tab) || shownTab == tab {
+                        let shown = shownTab == tab
+                        page(tab)
+                            .environment(\.notchPageShown, shown)
+                            .opacity(shown ? 1 : 0)
+                            .offset(x: shown ? 0 : pageDX[tab, default: 28])
+                            // 藏起时不接点击、读屏也跳过（闪问的文字视图是 AppKit 的，靠这层拦住）
+                            .allowsHitTesting(shown)
+                            .accessibilityHidden(!shown)
+                            .onAppear { mountedTabs.insert(tab) }
                     }
                 }
-                .id(shownTab)
-                .transition(.asymmetric(
-                    insertion: .opacity.combined(with: .offset(x: slideDX)),
-                    removal: .opacity.combined(with: .offset(x: -slideDX))))
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
@@ -115,9 +117,14 @@ struct ExpandedContentView: View {
         .onChange(of: vm.activeTab) { old, new in
             let oi = vm.visibleTabs.firstIndex(of: old) ?? 0
             let ni = vm.visibleTabs.firstIndex(of: new) ?? 0
-            slideDX = ni >= oi ? 28 : -28
+            let dx: CGFloat = ni >= oi ? 28 : -28
+            // 新页先瞬移到入场一侧，再随切页动画滑到位；旧页往反方向滑出
+            var t = Transaction()
+            t.disablesAnimations = true
+            withTransaction(t) { pageDX[new] = dx }
             withAnimation(.spring(response: 0.32, dampingFraction: 0.85)) {
                 displayedTab = new
+                pageDX[old] = -dx
             }
         }
         // 内容常驻后 onAppear/onDisappear 只触发一次，面板级事件改挂展开状态：
@@ -127,42 +134,58 @@ struct ExpandedContentView: View {
                 launcherStore.refreshIfNeeded()
             } else {
                 launcherStore.searchText = ""
+                mountAll()   // 收起时没人看，顺手把还没建的页建好
             }
         }
+        // 本视图开机即常驻（见 NotchContainerView）：开机 2 秒后趁刘海收着，
+        // 把其余几页预先建好，第一次切过去也不用现建
+        .task {
+            try? await Task.sleep(for: .seconds(2))
+            if !vm.isExpanded { mountAll() }
+        }
+    }
+
+    @ViewBuilder
+    private func page(_ tab: NotchViewModel.Tab) -> some View {
+        switch tab {
+        case .launcher: LauncherView()
+        case .chat: ChatView()
+        case .usage: UsageView()
+        case .widgets: WidgetsView()
+        }
+    }
+
+    private func mountAll() {
+        mountedTabs.formUnion(vm.visibleTabs)
     }
 }
 
-/// 右上角模型切换器（大梁老师定）：点击展开面板内自绘下拉，选中立即生效并持久化；
-/// 列表不走系统菜单——无边框面板里系统弹窗定位会飘（与设置表单的下拉同一处理）。
-/// 非 private：闪问独立窗口的顶栏也要用它（否则那边看不到、也换不了模型）
+/// 模型面板入口：输入框里的模型胶囊，点开是「按服务商分组的模型 + 思考强度」一块面板。
+/// 刘海与独立窗口共用这一份（大梁老师 2026-12-12 定：深度思考收进模型面板）
 struct ModelSwitcher: View {
-    /// 下拉往上弹。闪问独立窗口把这个胶囊放在输入框下方（大梁老师定），
-    /// 往下弹会整片溢出窗口底边被裁掉——那正是他反馈「菜单看不清字」的成因，
-    /// 只不过上一版溢出的是左边缘。刘海那边仍是往下弹，行为不变
-    var dropUp = false
-    /// 是否响应 ⌘K 呼出：只给独立窗口那份。刘海输入框里也有一份（同为往上弹），
-    /// 两份都听的话一次 ⌘K 会同时弹两个下拉
+    /// 面板与胶囊右缘对齐（刘海输入框里胶囊在右侧）；否则左缘对齐（独立窗口在左下角）
+    var alignTrailing = false
+    /// 是否响应 ⌘K 呼出：只给独立窗口那份，两份都听的话一次 ⌘K 会同时弹两个面板
     var handlesShortcut = false
 
     @EnvironmentObject var chatStore: ChatStore
     @EnvironmentObject var vm: NotchViewModel
     @EnvironmentObject var settings: SettingsStore
     @EnvironmentObject var quickActions: QuickActionsStore
-    @State private var showList = false
+    /// 离屏核对用：`-snapshotPanel -openModelPanel` 渲染时面板直接展开
+    @State private var showList = CommandLine.arguments.contains("-openModelPanel")
     @State private var hovering = false
-    /// 胶囊自身的宽度。展开的面板要和它**一样宽**，看着才是「这颗胶囊长高了」，
-    /// 而不是旁边浮出一块面板（大梁老师 2026-07-30）
-    @State private var chipWidth: CGFloat = 0
 
-    /// 胶囊高度的单一事实源：frame、下拉的上抬量、上下两块的接缝圆角全从这儿推。
-    /// 教训（大梁老师 2026-07-31 截图「又错位了」）：上抬量曾手写 -26，
-    /// 后来胶囊改高到 28 没人跟着改，下拉和胶囊之间就裂了缝
-    private var chipHeight: CGFloat { dropUp ? 28 : 31 }
+    private static let chipHeight: CGFloat = 28
+    private static let panelWidth: CGFloat = 240
+    /// 面板底色：比输入框亮一档的不透明灰（半透明会让背后的文字透上来压住菜单）
+    static let panelFill = Color(white: 0.2)
 
-    /// 展开后这一整块（面板 + 当作底座的按钮）的底色。
-    /// 试过 SwiftUI 材质和系统菜单材质，在半透明窗里都渲成近黑、和窗内其他块差一大截；
-    /// 0.31 是量出来的：约 (79,79,79)，正落在窗底 66 与 AI 气泡 82 之间
-    static let panelFill = Color(white: 0.31)
+    /// 胶囊上的字：模型名，思考开着时带上档位（「V4 Pro · 中」），不点开也知道现在怎么答
+    private var chipTitle: String {
+        let name = chatStore.model.isEmpty ? "选择模型" : ModelDisplayName.of(chatStore.model)
+        return chatStore.thinkingEnabled ? "\(name) · \(chatStore.thinkingLevel.title)" : name
+    }
 
     var body: some View {
         Button {
@@ -171,280 +194,207 @@ struct ModelSwitcher: View {
             if chatStore.isConfigured, chatStore.availableModels.isEmpty { chatStore.fetchModels() }
         } label: {
             HStack(spacing: 4) {
-                // 展示人类可读名（任务书 §10.2.1）；slug 仍是数据层的唯一标识
-                Text(chatStore.model.isEmpty ? "选择模型" : ModelDisplayName.of(chatStore.model))
-                    .font(.system(size: dropUp ? 11.5 : 12.5, weight: .medium))
+                Text(chipTitle)
+                    .font(DS.body)
                     .lineLimit(1)
                     .truncationMode(.middle)
-                    // **不要**在这儿写 frame(maxWidth:)。SwiftUI 的 maxWidth 会撑满可用宽度：
-                    // 短模型名占满 170pt，右边的箭头被顶到最远处，中间空一大块
-                    //（先是「文字左边有留白」，加了 alignment 又变成「文字和箭头之间有留白」，
-                    // 两次都是同一个误用）。lineLimit + 中间截断已经够收住超长名字
                 Image(systemName: "chevron.down")
-                    .font(.system(size: 8.5, weight: .semibold))
+                    .font(.system(size: 9))
                     .rotationEffect(.degrees(showList ? 180 : 0))
             }
-            // 与联网 / 深度思考同一套：静态次级色，悬停或展开才提亮
-            .foregroundColor(dropUp
-                             ? (hovering || showList ? .white.opacity(0.95) : .white.opacity(0.64))
-                             : .white.opacity(hovering || showList ? 0.9 : 0.55))
-            // 独立窗口里它和「联网」「深度思考」并排，得跟那两个胶囊等身：
-            // 26 高 / 11.5 字 / 8 内边距。原来照搬刘海的 31 高 12.5 字，
-            // 站在它们旁边就是大一圈（大梁老师：「胶囊太大太宽」，2026-07-30）
-            .padding(.horizontal, dropUp ? 8 : 10)
-            // 刘海里定高 31：与同排标签胶囊(42×31)上下沿齐平（大梁老师定的统一度量）
-            .frame(height: chipHeight)
-            // 展开时按钮**就是面板的底**：同色、只圆下面两角，上沿平着接住面板。
-            // 这样模型名从头到尾只有一份，不会因为「面板里再画一份」而交叉淡化出抖动
-            //（大梁老师 2026-07-30 实机反馈）
-            .background {
-                if dropUp, showList {
-                    UnevenRoundedRectangle(topLeadingRadius: 0,
-                                           bottomLeadingRadius: chipHeight / 2,
-                                           bottomTrailingRadius: chipHeight / 2,
-                                           topTrailingRadius: 0,
-                                           style: .continuous)
-                        .fill(Self.panelFill)
-                } else {
-                    // 静态无底色，悬停才有一层极淡的白——与另两个控件完全一致
-                    Capsule().fill(Color.white.opacity(hovering ? 0.07 : 0))
-                }
-            }
-            .background(GeometryReader { g in
-                Color.clear.onAppear { chipWidth = g.size.width }
-                    .onChange(of: g.size.width) { _, w in chipWidth = w }
-            })
+            // 静态次级色，悬停或展开才提亮
+            .foregroundColor(.white.opacity(hovering || showList ? 0.92 : 0.6))
+            .padding(.horizontal, 8)
+            .frame(height: Self.chipHeight)
+            .background(Capsule().fill(Color.white.opacity(showList ? 0.1 : (hovering ? 0.07 : 0))))
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
-        // 刘海里布局占位缩回 25（与标签行/搜索框同款负 padding）：行高与右缘对齐线不动。
-        // 窗口里胶囊本来就只有 26，再缩就和邻居对不齐了
-        .padding(.vertical, dropUp ? 0 : -3)
-        // 曾经在这儿写过 .padding(.leading, -8) 来抵掉胶囊自带的内边距，
-        // 好让模型名与上方占位符对齐。现在改由**整条控件行**外探 8pt 实现
-        //（见 windowComposer），这里再抵一次就成了 16，胶囊会戳出输入框
-        .help(chatStore.model.isEmpty ? "切换配置 / 模型" : "切换配置 / 模型（当前 \(chatStore.model)）")
-        // 下拉悬浮在按钮右下方，盖住内容页不参与布局（标签行 zIndex 已抬高）；
-        // 34 = 布局高 25 + 胶囊下凸 3 + 气口 6
-        // 往下弹时按右缘对齐（刘海里这个胶囊在顶栏右侧，往左展开正好）；
-        // 往上弹时按左缘对齐（独立窗口里它在左下角，往右展开才有地方）
-        // 往上弹时 offset 归零：整块面板的**底边压在胶囊上**，面板最下面那行就是
-        // 按钮自己（模型名 + 向上的箭头），于是看着是「顺着这个按钮往上长出来的」，
-        // 而不是旁边浮起来一块（大梁老师 2026-07-30）。
-        // 往下弹（刘海）沿用原来的 34 悬浮
-        .overlay(alignment: dropUp ? .bottomLeading : .topTrailing) {
-            // 往上弹：抬过胶囊自身高度，面板底边（直角）正好压在胶囊上沿（直角），
-            // 两块拼成一个连续形状。上抬量直接引用 chipHeight——此处曾手写 -26，
-            // 胶囊改高到 28 后就裂缝；x 也曾写 -8 去补一个后来被删掉的负 padding，
-            // 结果整块左漂 8pt（大梁老师 2026-07-31 截图）。魔法数一个不留
-            if showList { dropdown.offset(x: 0, y: dropUp ? -chipHeight : 34) }
+        .help("切换模型与思考强度")
+        // 面板一律往上弹（胶囊都在输入框里，下面没地方）
+        .overlay(alignment: alignTrailing ? .bottomTrailing : .bottomLeading) {
+            if showList {
+                panel
+                    .offset(y: -(Self.chipHeight + 6))
+                    .transition(.opacity.combined(with: .offset(y: 4)))
+            }
         }
-        // ⌘K 呼出（任务书 §11）。只有独立窗口那份响应——刘海里的那份也监听的话，
-        // 一次 ⌘K 会同时弹两个下拉
+        // ⌘K 呼出（任务书 §11）
         .onChange(of: chatStore.openModelPickerTick) { _, _ in
             guard handlesShortcut else { return }
             withAnimation(.easeOut(duration: 0.12)) { showList = true }
             if chatStore.isConfigured, chatStore.availableModels.isEmpty { chatStore.fetchModels() }
         }
-        // 内容常驻不销毁：面板收起时手动合上，避免下次展开还挂着下拉
+        // 内容常驻不销毁：刘海收起时手动合上，避免下次展开还挂着面板
         .onChange(of: vm.isExpanded) { _, expanded in
             if !expanded { showList = false }
         }
     }
 
-    private var dropdown: some View {
-        let rowHeight: CGFloat = 24
-        let items = chatStore.switcherModels
-        let fetchingRow = chatStore.fetchingModels && chatStore.availableModels.isEmpty
-        let rows = CGFloat(items.count) + (fetchingRow ? 1 : 0)
-        let listHeight = min(max(rows, 1) * rowHeight + 6, 130)
-        return VStack(spacing: 0) {
-            // 多套配置：顶部先切「配置套」（切过去自动载入那套的 Key 与模型）
-            if chatStore.providers.count > 1 {
-                providerSwitchSection
-                Color.clear.frame(height: 4)   // 分区只留白，不画线
-            }
-            ScrollView(showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 0) {
-                    if items.isEmpty, !fetchingRow {
-                        Text("暂无模型，点下方「API 设置」添加")
-                            .font(.system(size: 10.5))
-                            .foregroundColor(.white.opacity(0.5))
-                            .padding(.horizontal, 10)
-                            .frame(height: rowHeight)
-                    }
-                    ForEach(items, id: \.self) { name in
-                        SwitcherRow(name: ModelDisplayName.of(name),
-                                    isSelected: name == chatStore.model,
-                                    compact: dropUp) {
-                            chatStore.selectModel(name)
-                            withAnimation(.easeIn(duration: 0.1)) { showList = false }
+    /// 某家服务商在面板里列哪些模型：当前那家用实时列表（含刚拉回的），别家用存下的
+    private func models(of p: APIProvider) -> [String] {
+        p.id == chatStore.currentProviderID ? chatStore.switcherModels : ChatStore.models(of: p)
+    }
+
+    private static func rowID(_ provider: UUID, _ model: String) -> String { "\(provider)|\(model)" }
+
+    private var panel: some View {
+        // 每家的模型列表只算一次（一次 body 里要用好几回）
+        let groups = chatStore.providers.compactMap { p -> (APIProvider, [String])? in
+            let list = models(of: p)
+            return list.isEmpty ? nil : (p, list)
+        }
+        let fetching = chatStore.fetchingModels && chatStore.availableModels.isEmpty
+        // 列表高度按行数算出来，不让 ScrollView 去问内容理想高度：
+        // 懒加载列表一被问理想高度就得把几百行全建出来，懒就白做了
+        let rowCount = groups.reduce(0) { $0 + $1.1.count }
+        let listHeight = min(220, CGFloat(max(groups.count, 1)) * PanelHeader.height
+                                  + CGFloat(rowCount) * ModelRow.height)
+        return VStack(alignment: .leading, spacing: 0) {
+            ScrollViewReader { proxy in
+                ScrollView(showsIndicators: false) {
+                    // 懒加载（2026-12-12）：三家服务商合计三百多个模型，
+                    // 原先一打开就全建出来，点一下胶囊要卡三百毫秒
+                    LazyVStack(alignment: .leading, spacing: 0) {
+                        if groups.isEmpty {
+                            PanelHeader(fetching ? "正在获取模型…" : "还没有可用的模型")
                         }
-                    }
-                    if fetchingRow {
-                        HStack(spacing: 6) {
-                            ProgressView().controlSize(.small)
-                            Text("正在获取模型…")
+                        ForEach(groups, id: \.0.id) { p, list in
+                            PanelHeader(p.name.isEmpty ? "未命名" : p.name)
+                            ForEach(list, id: \.self) { m in
+                                ModelRow(name: ModelDisplayName.of(m),
+                                         selected: p.id == chatStore.currentProviderID && m == chatStore.model) {
+                                    chatStore.useModel(providerID: p.id, model: m)
+                                    withAnimation(.easeIn(duration: 0.1)) { showList = false }
+                                }
+                                .id(Self.rowID(p.id, m))
+                            }
                         }
-                        .font(.system(size: 10.5))
-                        .foregroundColor(.white.opacity(0.5))
-                        .padding(.horizontal, 10)
-                        .frame(height: rowHeight)
                     }
                 }
-                .padding(.vertical, 3)
+                .frame(height: listHeight)
+                // 打开就把当前模型滚到眼前：服务商多了，当前那个常在列表下半截
+                .onAppear {
+                    proxy.scrollTo(Self.rowID(chatStore.currentProviderID, chatStore.model), anchor: .center)
+                }
             }
-            .frame(height: listHeight)
-            Color.clear.frame(height: 4)
-            SwitcherFooter {
-                // 打开应用「设置」窗口并直接定位到「AI」页（不在刘海内展开表单）
+
+            PanelHeader("思考")
+            ThinkingLevelPicker(level: $chatStore.thinkingLevel)
+                .padding(.horizontal, 8)
+                .padding(.bottom, 4)
+
+            ManageProvidersRow {
                 settings.pendingSection = SettingsSection.ai.rawValue
                 quickActions.openAppSettings()
                 vm.collapseNow()   // 收起刘海，别挡住弹出的设置窗口
                 showList = false
             }
         }
-        // 严格取胶囊实测宽度（量不到才退 160），圆角取 chipHeight/2，
-        // 底端接缝才严丝合缝。写死下限会让面板比胶囊宽出一截，右边缘顶到「联网」上
-        .frame(width: dropUp ? (chipWidth > 1 ? chipWidth : 160) : 220)
-        // 刘海里是不透明近黑（要和屏幕顶端的黑连成一片）；独立窗口那是一块毛玻璃，
-        // 再摆一块近黑硬色板就格格不入（大梁老师 2026-07-30）。
-        // 窗口改用与输入块同一套：regularMaterial + 一层浅填充 + 细描边 + 半径 14
-        .background {
-            if dropUp {
-                // 这块浮层试过两条路都不行：SwiftUI 的 .regularMaterial 渲成近黑，
-                // NSVisualEffectView 的 .menu 也一样黑——离屏取样 (34,34,34)，
-                // 而窗底 66、输入块 58、AI 气泡 82、我的气泡 108，就它一个特别黑，
-                // 这正是大梁老师说的「格格不入」（2026-07-30）。
-                // 改成一块确定性的同族灰：0.31 渲出来 (79,79,79)，正落在窗底 66 与
-                // AI 气泡 82 之间，既像浮起来的一层又不跳。必须完全不透——
-                // 试过半透的配方，背后的「问点什么…」直接透过来压在菜单文字上
-                // 只圆上面两角，下沿平着落在按钮上——两块拼成一个连续形状。
-                // 不描边：描边会在拼接处画出一道横线，一体感就没了
-                UnevenRoundedRectangle(topLeadingRadius: chipHeight / 2, bottomLeadingRadius: 0,
-                                       bottomTrailingRadius: 0, topTrailingRadius: chipHeight / 2,
-                                       style: .continuous)
-                    .fill(Self.panelFill)
-            } else {
-                // 刘海底是纯黑，阴影在黑底上看不见：靠比底亮一档的实色浮起来，不描边
-                RoundedRectangle(cornerRadius: 8)
-                    .fill(Color(white: 0.17))
-            }
-        }
-        // 往上弹时投影也要朝上：y 仍为 +4 的话，阴影正好落在下面那个「底座按钮」上，
-        // 拼接处压出一道暗带，一体感就断了
-        .shadow(color: .black.opacity(0.5), radius: 10, y: dropUp ? -4 : 4)
+        .padding(6)
+        .frame(width: Self.panelWidth)
+        // 投影挂在底板形状上，不挂整块内容：挂在内容上要先把几十行文字离屏画一遍
+        // 才能算出影子形状，实测点开面板多花约 240ms（2026-12-12）
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous)
+            .fill(Self.panelFill)
+            .shadow(color: .black.opacity(0.45), radius: 12, y: -2))
     }
+}
 
-    /// 下拉顶部的配置套切换区：每套一行，点选切过去（异步载入那套 Key）；当前套打勾
-    private var providerSwitchSection: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text("配置")
-                .font(.system(size: 9, weight: .semibold))
-                .foregroundColor(.white.opacity(0.35))
-                .padding(.horizontal, 10)
-                .padding(.top, 6).padding(.bottom, 2)
+/// 面板里的小节名（服务商名 / 思考）
+private struct PanelHeader: View {
+    /// 固定高度：模型列表的总高要按行数算（见 ModelSwitcher.panel）
+    static let height: CGFloat = 26
+    let text: String
+    init(_ text: String) { self.text = text }
+    var body: some View {
+        Text(text)
+            .font(DS.secondary)
+            .foregroundColor(DS.ink3)
+            .padding(.horizontal, 8)
+            .padding(.top, 8).padding(.bottom, 4)
+            .frame(maxWidth: .infinity, minHeight: Self.height, maxHeight: Self.height,
+                   alignment: .bottomLeading)
+    }
+}
+
+/// 一行模型：选中靠底色深浅，不加对勾
+private struct ModelRow: View {
+    static let height: CGFloat = 26
+    let name: String
+    let selected: Bool
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            Text(name)
+                .font(DS.body)
+                .foregroundColor(.white.opacity(selected ? 0.95 : 0.75))
+                .lineLimit(1)
+                .truncationMode(.middle)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            ForEach(chatStore.providers) { p in
-                ProviderSwitchRow(name: p.name.isEmpty ? "未命名" : p.name,
-                                  isSelected: p.id == chatStore.currentProviderID) {
-                    chatStore.activateProvider(p.id)
-                    withAnimation(.easeIn(duration: 0.1)) { showList = false }
-                }
-            }
-        }
-        .padding(.bottom, 3)
-    }
-}
-
-/// 配置套切换行：立方体图标区分于模型行，当前套打勾
-private struct ProviderSwitchRow: View {
-    let name: String
-    let isSelected: Bool
-    let action: () -> Void
-    @State private var hovering = false
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 6) {
-                Image(systemName: "cube")
-                    .font(.system(size: 9))
-                    .foregroundColor(.white.opacity(0.5))
-                Text(name)
-                    .font(.system(size: 11))
-                    .foregroundColor(.white.opacity(0.85))
-                    .lineLimit(1)
-                Spacer()
-                if isSelected {
-                    Image(systemName: "checkmark")
-                        .font(.system(size: 9))
-                        .foregroundColor(.white.opacity(0.7))
-                }
-            }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 5)
-            .background(Color.white.opacity(hovering ? 0.12 : 0))
-            .contentShape(Rectangle())
+                .padding(.horizontal, 8)
+                .frame(height: Self.height)
+                .background(RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .fill(Color.white.opacity(selected ? 0.12 : (hovering ? 0.06 : 0))))
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
     }
 }
 
-private struct SwitcherRow: View {
-    let name: String
-    let isSelected: Bool
-    /// 独立窗口里这块面板要和胶囊等宽（融合的前提），横向就那么点地方——
-    /// 内边距、间距、勾选一起收窄，否则模型名会被截成「deepseek-v4-…」
-    var compact = false
-    let action: () -> Void
-    @State private var hovering = false
+/// 思考强度四档：关 / 低 / 中 / 高。所有模型共用，模型不认的档位就不起作用
+struct ThinkingLevelPicker: View {
+    @Binding var level: ThinkingLevel
+    @Namespace private var ns
 
     var body: some View {
-        Button(action: action) {
-            HStack(spacing: compact ? 4 : 8) {
-                Text(name)
-                    .font(.system(size: 11))
-                    .foregroundColor(.white.opacity(0.85))
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                Spacer(minLength: 0)
-                if isSelected {
-                    Image(systemName: "checkmark")
-                        .font(.system(size: compact ? 8 : 9))
-                        .foregroundColor(.white.opacity(0.7))
+        HStack(spacing: 0) {
+            ForEach(ThinkingLevel.allCases, id: \.self) { l in
+                Button {
+                    withAnimation(.spring(response: 0.25, dampingFraction: 0.85)) { level = l }
+                } label: {
+                    Text(l.title)
+                        .font(DS.secondary)
+                        .foregroundColor(.white.opacity(level == l ? 0.95 : 0.55))
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 24)
+                        .background {
+                            if level == l {
+                                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                    .fill(Color.white.opacity(0.16))
+                                    .matchedGeometryEffect(id: "level", in: ns)
+                            }
+                        }
+                        .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
             }
-            .padding(.horizontal, compact ? 8 : 10)
-            .padding(.vertical, 5)
-            .background(Color.white.opacity(hovering ? 0.12 : 0))
-            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .onHover { hovering = $0 }
+        .padding(2)
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.white.opacity(0.06)))
     }
 }
 
-/// 下拉底部的「API 设置…」入口（原来点模型名进设置，挪到这里）
-private struct SwitcherFooter: View {
+/// 面板底部：去设置窗管理服务商
+private struct ManageProvidersRow: View {
     let action: () -> Void
     @State private var hovering = false
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 5) {
-                Image(systemName: "gearshape")
-                    .font(.system(size: 9))
-                Text("API 设置…")
-                    .font(.system(size: 10.5))
-            }
-            .foregroundColor(.white.opacity(0.6))
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
-            .background(Color.white.opacity(hovering ? 0.12 : 0))
-            .contentShape(Rectangle())
+            Text("管理服务商…")
+                .font(DS.secondary)
+                .foregroundColor(.white.opacity(hovering ? 0.8 : 0.5))
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 8)
+                .frame(height: 26)
+                .background(RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .fill(Color.white.opacity(hovering ? 0.06 : 0)))
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
@@ -672,14 +622,12 @@ private struct TabButton: View {
         .notchTip(tab.title)
     }
 
-    /// 启动台/闪问是大梁老师指定的自绘图形（SF Symbols 无此样式），其余走系统 symbol
+    /// 启动台是大梁老师指定的原图，其余走系统 symbol（闪问 2026-12-12 改为与设置一致的四角星）
     @ViewBuilder
     private var iconView: some View {
         switch tab {
         case .launcher:
             AppStoreIcon()
-        case .chat:
-            AIBadgeIcon()
         default:
             // 字号 17 由阶梯图肉眼校准：与 17pt 自绘框视觉等大。
             // 不能用 resizable 拉伸——会破坏字形线宽比例，线条比自绘粗一截
@@ -712,57 +660,3 @@ private struct AppStoreIcon: View {
     }
 }
 
-/// 闪问图标：圆角方框内「AI」，右下角四角星压在框线上（框线在星处断开让位）
-private struct AIBadgeIcon: View {
-    private let size: CGFloat = 17
-    /// 星心相对图标中心的偏移（落在框右下角上）
-    private let starOffset: CGFloat = 5.5
-
-    var body: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 4.6, style: .continuous)
-                .strokeBorder(lineWidth: 2.0)
-                .mask {
-                    // 挖洞：放大一号的星形区域擦掉框线，星与框之间留出空隙
-                    ZStack {
-                        Rectangle()
-                        SparkleShape()
-                            .frame(width: 12, height: 12)
-                            .offset(x: starOffset, y: starOffset)
-                            .blendMode(.destinationOut)
-                    }
-                    .compositingGroup()
-                }
-            Text("AI")
-                .font(.system(size: 7.5, weight: .bold))
-                .offset(x: -0.5, y: -0.5)
-            SparkleShape()
-                .frame(width: 8, height: 8)
-                .offset(x: starOffset, y: starOffset)
-        }
-        .frame(width: size, height: size)
-    }
-}
-
-/// 四角星（菱形凹边），fill 用
-private struct SparkleShape: Shape {
-    func path(in rect: CGRect) -> Path {
-        var p = Path()
-        let c = CGPoint(x: rect.midX, y: rect.midY)
-        let tips = [CGPoint(x: rect.midX, y: rect.minY),   // 上
-                    CGPoint(x: rect.maxX, y: rect.midY),   // 右
-                    CGPoint(x: rect.midX, y: rect.maxY),   // 下
-                    CGPoint(x: rect.minX, y: rect.midY)]   // 左
-        p.move(to: tips[0])
-        for i in 0..<4 {
-            let next = tips[(i + 1) % 4]
-            let mid = CGPoint(x: (tips[i].x + next.x) / 2, y: (tips[i].y + next.y) / 2)
-            // 控制点从边中点向星心收，收得越多星越瘦；0.55 取饱满适中
-            let control = CGPoint(x: mid.x + (c.x - mid.x) * 0.55,
-                                  y: mid.y + (c.y - mid.y) * 0.55)
-            p.addQuadCurve(to: next, control: control)
-        }
-        p.closeSubpath()
-        return p
-    }
-}

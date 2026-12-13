@@ -193,7 +193,7 @@ private struct WeatherAlertCardView: View {
                         .foregroundColor(DS.ink2)
                 }
                 Text("点击查看详情")
-                    .font(DS.caption)
+                    .font(DS.secondary)
                     .foregroundColor(DS.ink3)
                     .padding(.top, 2)
             }

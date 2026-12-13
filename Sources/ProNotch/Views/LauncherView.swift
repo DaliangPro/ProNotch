@@ -9,6 +9,7 @@ import SwiftUI
 struct LauncherSearchField: View {
     @EnvironmentObject var vm: NotchViewModel
     @EnvironmentObject var store: LauncherStore
+    @Environment(\.notchPageShown) private var pageShown
     /// 输入法组字中（拼音还没上屏）：此时 searchText 仍空，但关键词行必须露出来
     @Binding var composing: Bool
     @FocusState private var focused: Bool
@@ -37,6 +38,10 @@ struct LauncherSearchField: View {
         .onChange(of: vm.isExpanded) { _, expanded in
             if expanded { takeKeyboard() } else { focused = false }
         }
+        // 页面常驻：切进来接管键盘，切走交还
+        .onChange(of: pageShown) { _, shown in
+            if shown { takeKeyboard() } else { releaseKeyboard() }
+        }
         .onChange(of: focused) { _, _ in syncKeyboardHold() }
         .onChange(of: store.searchText) { _, _ in syncKeyboardHold() }
         .onChange(of: composing) { _, _ in syncKeyboardHold() }
@@ -45,19 +50,20 @@ struct LauncherSearchField: View {
             guard let editor = note.object as? NSTextView, editor.window === vm.panel else { return }
             composing = editor.hasMarkedText()
         }
-        .onDisappear {
-            focused = false
-            composing = false
-            vm.keyboardHold = false
-        }
     }
 
     /// 展开且停在启动台：让刘海面板成为 key（非激活面板，前台 App 不换），输入框聚焦。
     /// 收起时由 NotchViewModel.collapse 把键盘还给原前台 App
     private func takeKeyboard() {
-        guard vm.isExpanded else { return }
+        guard vm.isExpanded, pageShown else { return }
         vm.panel?.makeKey()
         focused = true
+    }
+
+    private func releaseKeyboard() {
+        focused = false
+        composing = false
+        vm.keyboardHold = false
     }
 
     /// 搜索框里真有字才挡住自动收起（口径同 ChatStore.shouldHoldNotch 的草稿分支）
@@ -84,13 +90,8 @@ struct LauncherView: View {
     @State private var composing = false
     private var searching: Bool { !store.searchText.isEmpty || composing }
     @State private var dragOffset: CGSize = .zero
-    /// 出场动画开关：图标按位置错峰弹出（Launchpad 感）。
-    /// 初值即「静默终态」：展开面板不改任何状态，图标物理上不可能动
-    @State private var entrancePlayed = true
-    /// 本次出场是否带波浪。切页进入 = 带（面板稳定，波浪当主角）；
-    /// 面板展开 = 不带（弹跳震荡是唯一运动主角，图标随面板淡入直接就位，
-    /// 两套几何动画叠加会视觉混乱——大梁老师点名）
-    @State private var entranceStaggered = false
+    /// 出场动画开关：展开时图标按位置错峰弹出（Launchpad 感），由 pageEntrance 驱动
+    @State private var entrancePlayed = false
 
     private let columns = Array(repeating: GridItem(.flexible(), spacing: 14), count: 8)
 
@@ -104,29 +105,31 @@ struct LauncherView: View {
                         DraggablePinnedCell(app: app,
                                             dragging: $draggingApp,
                                             dragOffset: $dragOffset)
-                            .launcherPop(entrancePlayed, staggered: entranceStaggered,
-                                         delay: Double(i) * 0.03)
+                            .launcherPop(entrancePlayed, delay: Double(i) * 0.03)
                     }
                     ForEach(Array(0..<max(0, store.maxPinned - store.pinned.count)), id: \.self) { j in
                         EmptySlotView()
-                            .launcherPop(entrancePlayed, staggered: entranceStaggered,
-                                         delay: Double(store.pinned.count + j) * 0.03)
+                            .launcherPop(entrancePlayed, delay: Double(store.pinned.count + j) * 0.03)
                     }
                 }
                 // 打字搜索时置顶行让位给关键词（只淡出，不改布局，下方网格不跳）
                 .opacity(searching ? 0 : 1)
                 LauncherSearchField(composing: $composing)
             }
+            // 置顶区垫一块与额度/组件卡同款的托盘（大梁老师 2026-12-12 选定方案 A）：
+            // 托盘左右边落在全局基准线上，和其他页的卡片同宽同顶；
+            // 图标仍按 8 列居中，与下方「全部应用」同列对齐。上下 14 让托盘内四周留白视觉相近
+            .padding(.vertical, 14)
+            .background(RoundedRectangle(cornerRadius: DS.radiusCard, style: .continuous)
+                .fill(DS.card))
             .animation(.easeOut(duration: 0.15), value: searching)
 
-            // 置顶区与全部应用之间只留白，不画分隔线（整个界面不用线条分区）。
-            // 试过给置顶区垫浅底托盘：图标格子比左右基准线宽，托盘要么溢出基准线、要么贴着图标
-            Color.clear.frame(height: 10)
+            // 托盘与全部应用之间只留白（VStack 的间距），不画分隔线（整个界面不用线条分区）
 
             ScrollView(showsIndicators: false) {
                 if store.filteredApps.isEmpty {
                     Text("没有匹配的应用")
-                        .font(.system(size: 11))
+                        .font(DS.secondary)
                         .foregroundColor(.white.opacity(0.35))
                         .frame(maxWidth: .infinity)
                         .padding(.top, 24)
@@ -136,8 +139,7 @@ struct LauncherView: View {
                         // 懒网格滚动后才建的单元 played 已是 true，直接终态不补播
                         ForEach(Array(store.filteredApps.enumerated()), id: \.element.id) { i, app in
                             AppCell(app: app)
-                                .launcherPop(entrancePlayed, staggered: entranceStaggered,
-                                             delay: min(0.06 + Double(i) * 0.014, 0.42))
+                                .launcherPop(entrancePlayed, delay: min(0.06 + Double(i) * 0.014, 0.42))
                         }
                     }
                     // 底部留白与渐隐高度匹配；顶部不留白，
@@ -159,48 +161,20 @@ struct LauncherView: View {
                 }
             )
         }
-        .onAppear {
-            store.refreshIfNeeded()
-            // 切页进入（面板已展开、本页刚重建）点一次波浪
-            if vm.isExpanded { igniteEntranceWave() }
-        }
-        .onChange(of: vm.isExpanded) { _, expanded in
-            if expanded {
-                // 悬停展开也点波浪（NookX 对标：图标要在面板弹跳中逐个蹦出，
-                // 不能整块淡入）——本页常驻，展开不走 onAppear，只能在这点
-                igniteEntranceWave()
-            } else {
-                // 收起即归位「静默终态」；也顺带无害化波浪播到一半就收起时
-                // 那枚未落地的 asyncAfter
-                entranceStaggered = false
-                entrancePlayed = true
-            }
-        }
-    }
-
-    /// 波浪三拍点火：若连隐带开一拍做完，played true→false 会撞上带逐格
-    /// delay 的弹簧——左上角图标在「往回缩」半路被 0.12s 后的弹出打断，
-    /// 右下角还没轮到缩就被终态覆盖，波浪只剩左上角几格（大梁老师实测）。
-    /// 故先在 staggered=false 下瞬时隐藏，提交后再开波浪开关，最后全页齐播
-    private func igniteEntranceWave() {
-        entrancePlayed = false                      // staggered 仍 false → 无动画瞬隐
-        DispatchQueue.main.async {
-            entranceStaggered = true                // 隐藏已提交，打开波浪开关
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
-                entrancePlayed = true               // 全页错峰弹出
-            }
-        }
+        // 托盘顶边、左右边与其他页卡片对齐（全局基准线）
+        .padding(.top, ExpandedContentView.pageVInset)
+        .padding(.horizontal, ExpandedContentView.pageHInset)
+        .onAppear { store.refreshIfNeeded() }
+        .pageEntrance($entrancePlayed)
     }
 }
 
 private extension View {
-    /// 启动台图标出场：staggered 时缩小半透明起步、低阻尼弹簧错峰弹到原大；
-    /// 非 staggered（面板展开场景）直接终态，显隐交给面板级淡入
-    func launcherPop(_ played: Bool, staggered: Bool, delay: Double) -> some View {
-        scaleEffect(played || !staggered ? 1 : 0.5)
+    /// 启动台图标出场：缩小半透明起步、低阻尼弹簧错峰弹到原大；复位（收起后）不带动画
+    func launcherPop(_ played: Bool, delay: Double) -> some View {
+        scaleEffect(played ? 1 : 0.5)
             .opacity(played ? 1 : 0)
-            .animation(staggered ? .spring(response: 0.32, dampingFraction: 0.62).delay(delay)
-                                 : nil,
+            .animation(played ? .spring(response: 0.32, dampingFraction: 0.62).delay(delay) : nil,
                        value: played)
     }
 }

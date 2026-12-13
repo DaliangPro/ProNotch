@@ -1,4 +1,5 @@
 import SwiftUI
+import Combine
 
 /// 收起态功能区可选内容（大梁老师定的自由功能区，新组件在此扩展）
 enum NotchSlot: String, CaseIterable {

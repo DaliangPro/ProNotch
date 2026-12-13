@@ -300,6 +300,94 @@ extension AppDelegate {
         let pages: [(NotchViewModel.Tab, String)] = [(.launcher, "launcher"), (.chat, "chat"),
                                                      (.usage, "usage"), (.widgets, "widgets")]
         var index = 0
+        // -benchLive：真窗口（压在桌面壁纸之下，用户看不见）里按真实动画循环切页，
+        // 配合 `sample` 看动画逐帧时主线程在忙什么。离屏量不到逐帧开销
+        if CommandLine.arguments.contains("-benchLive") {
+            vm.activeTab = .launcher
+            let root = ZStack(alignment: .top) { Color.black; ExpandedContentView() }
+                .environmentObject(vm).injecting(self.env)
+                .frame(width: size.width, height: size.height)
+            let hosting = NSHostingView(rootView: root)
+            hosting.frame = NSRect(origin: .zero, size: size)
+            let win = NSWindow(contentRect: NSRect(origin: NSPoint(x: 100, y: 100), size: size),
+                               styleMask: .borderless, backing: .buffered, defer: false)
+            win.isReleasedWhenClosed = false
+            win.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopWindow)) - 1)
+            win.contentView = hosting
+            win.orderFront(nil)
+            // -benchPair <页>：只在启动台与这一页之间来回切，分页比较；none＝不切（空闲基线）
+            var order: [NotchViewModel.Tab] = [.widgets, .usage, .chat, .launcher]
+            if let i = CommandLine.arguments.firstIndex(of: "-benchPair"),
+               let name = CommandLine.arguments[safe: i + 1] {
+                let map: [String: NotchViewModel.Tab] = ["widgets": .widgets, "usage": .usage, "chat": .chat]
+                order = map[name].map { [$0, .launcher] } ?? [.launcher]
+            }
+            // -benchExpand：收起 1.5 秒后再展开，逐帧记置顶图标那一行的亮度。
+            // 亮度先升后跌再升＝展开时「闪一下」
+            if CommandLine.arguments.contains("-benchExpand") {
+                vm.debugToggle()   // 收起
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                    vm.debugToggle()   // 展开
+                    var frames: [String] = []
+                    var n = 0
+                    Timer.scheduledTimer(withTimeInterval: 0.012, repeats: true) { t in
+                        MainActor.assumeIsolated {
+                            n += 1
+                            if let rep = hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds) {
+                                hosting.cacheDisplay(in: hosting.bounds, to: rep)
+                                var sum = 0.0, cnt = 0.0
+                                for y in stride(from: 80, to: 120, by: 2) {
+                                    for x in stride(from: 60, to: 900, by: 4) {
+                                        let c = rep.colorAt(x: x * rep.pixelsWide / Int(size.width),
+                                                            y: y * rep.pixelsHigh / Int(size.height))
+                                        sum += Double(c?.brightnessComponent ?? 0); cnt += 1
+                                    }
+                                }
+                                frames.append(String(format: "%.3f", sum / cnt))
+                            }
+                            if n >= 50 {
+                                t.invalidate()
+                                try? frames.joined(separator: " ").write(
+                                    toFile: "/tmp/pronotch-bench.txt", atomically: true, encoding: .utf8)
+                                NSApp.terminate(nil)
+                            }
+                        }
+                    }
+                }
+                return
+            }
+            // 卡顿探针：4ms 一跳的定时器，两跳间隔就是主线程被占住的时长。
+            // 每次切页记最长一次卡住、以及超过一帧（16ms）的次数
+            var step = 0
+            var last = CFAbsoluteTimeGetCurrent()
+            var maxGap = 0.0, hitches = 0
+            var log = ""
+            let probe = Timer(timeInterval: 0.004, repeats: true) { _ in
+                let now = CFAbsoluteTimeGetCurrent()
+                let gap = (now - last) * 1000
+                last = now
+                maxGap = max(maxGap, gap)
+                if gap > 16 { hitches += 1 }
+            }
+            RunLoop.main.add(probe, forMode: .common)
+            Timer.scheduledTimer(withTimeInterval: 0.7, repeats: true) { t in
+                MainActor.assumeIsolated {
+                    if step > 0 {
+                        log += String(format: "→%@ 最长卡 %.0fms 掉帧 %d\n",
+                                      "\(vm.activeTab)", maxGap, hitches)
+                    }
+                    maxGap = 0; hitches = 0
+                    if step >= 20 {
+                        t.invalidate(); probe.invalidate(); win.close()
+                        try? log.write(toFile: "/tmp/pronotch-bench.txt", atomically: true, encoding: .utf8)
+                        NSApp.terminate(nil); return
+                    }
+                    vm.activeTab = order[step % order.count]
+                    step += 1
+                }
+            }
+            return
+        }
         // 收起态渲染：黑形状在灰底上才看得见，独立 vm（不展开）跑真实容器视图
         func renderCollapsed() {
             // -notchVirtual：按外接屏假刘海渲染（160×24、槽位内容收进刘海里）
@@ -371,8 +459,36 @@ extension AppDelegate {
                 NSApp.terminate(nil)
             }
         }
+        // 闪问独立窗口：860×560（窗口默认尺寸），输出 /tmp/pronotch-chatwindow.png。
+        // 这扇窗以前没有离屏渲染的口子，改了只能编译、没法看
+        func renderChatWindow() {
+            let size = NSSize(width: 860, height: 560)
+            let root = ChatWindowChrome()
+                .injecting(self.env)
+                .environmentObject(vm)
+                .frame(width: size.width, height: size.height)
+            let hosting = NSHostingView(rootView: root)
+            hosting.appearance = NSAppearance(named: .darkAqua)
+            hosting.frame = NSRect(origin: .zero, size: size)
+            let win = NSWindow(contentRect: hosting.frame, styleMask: .borderless,
+                               backing: .buffered, defer: false)
+            win.isReleasedWhenClosed = false
+            win.contentView = hosting
+            hosting.layoutSubtreeIfNeeded()
+            let settle = CommandLine.arguments.contains("-openModelPanel") ? 2.5 : 1.0
+            DispatchQueue.main.asyncAfter(deadline: .now() + settle) {
+                if let rep = hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds) {
+                    hosting.cacheDisplay(in: hosting.bounds, to: rep)
+                    if let data = rep.representation(using: .png, properties: [:]) {
+                        try? data.write(to: URL(fileURLWithPath: "/tmp/pronotch-chatwindow.png"))
+                    }
+                }
+                win.close()
+                renderCollapsed()
+            }
+        }
         func renderNext() {
-            guard index < pages.count else { renderCollapsed(); return }
+            guard index < pages.count else { renderChatWindow(); return }
             let (tab, name) = pages[index]; index += 1
             vm.activeTab = tab   // 每页新建视图树：displayedTab 初始 nil 直接显示该页，无过渡
             let root = ZStack(alignment: .top) {
@@ -395,11 +511,24 @@ extension AppDelegate {
                                backing: .buffered, defer: false)
             win.isReleasedWhenClosed = false   // ARC 下 close 默认连带 release，池排空时会过度释放崩溃
             win.contentView = hosting   // 进 window 树 onAppear 才触发；不 orderFront，离屏
+            // 顺手记下每页「首次建树 + 布局」与「绘制」耗时，切页卡不卡有个数可比
+            let t0 = CFAbsoluteTimeGetCurrent()
             hosting.layoutSubtreeIfNeeded()
-            // pageEntrance 0.10s 后翻 played；cacheDisplay 渲模型终值，不必等动画播完
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+            let buildMs = (CFAbsoluteTimeGetCurrent() - t0) * 1000
+            // pageEntrance 0.10s 后翻 played；cacheDisplay 渲模型终值，不必等动画播完。
+            // 展开模型面板时闪问页输入框的弹簧出场要更久才落定，多等一会儿
+            let settle = CommandLine.arguments.contains("-openModelPanel") ? 2.5 : 0.6
+            DispatchQueue.main.asyncAfter(deadline: .now() + settle) {
                 if let rep = hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds) {
+                    let t1 = CFAbsoluteTimeGetCurrent()
                     hosting.cacheDisplay(in: hosting.bounds, to: rep)
+                    let drawMs = (CFAbsoluteTimeGetCurrent() - t1) * 1000
+                    let line = String(format: "%@ 建树 %.1fms 绘制 %.1fms\n", name, buildMs, drawMs)
+                    let timing = URL(fileURLWithPath: "/tmp/pronotch-panel-timing.txt")
+                    if index == 1 { try? line.write(to: timing, atomically: true, encoding: .utf8) }
+                    else if let h = try? FileHandle(forWritingTo: timing) {
+                        h.seekToEndOfFile(); h.write(Data(line.utf8)); try? h.close()
+                    }
                     if let data = rep.representation(using: .png, properties: [:]) {
                         try? data.write(to: URL(fileURLWithPath: "/tmp/pronotch-panel-\(name).png"))
                         AppLog.debugTools.debug("面板快照: \(name, privacy: .public)")
@@ -558,15 +687,28 @@ extension AppDelegate {
                 name: .constant("百炼"), baseURL: .constant("https://dashscope.aliyuncs.com/compatible-mode/v1"),
                 apiKey: .constant("sk-demo"),
                 models: (0..<n).map { "demo-model-\($0 + 1)" }, customModels: ["demo-model-1"],
-                fetching: false, statusText: "连接正常 · \(n) 个模型", statusColor: SettingsTheme.success,
+                fetching: false, statusText: "正常 · \(n) 个模型", statusColor: SettingsTheme.success,
                 canDelete: true, onFetch: {}, onAddModel: { _ in }, onRemoveModel: { _ in },
                 onTest: {}, onDelete: {}, onCancel: {}, onDone: {})
             renderSnapshot(sheet, to: "/tmp/pronotch-sheet-\(n).png")
             return
         }
+        // -snapshotSheet prompt|snippet|city：其余几个弹层同样不在设置窗树里，单独渲染核对
+        if let kind = args.firstIndex(of: "-snapshotSheet")
+            .flatMap({ args.indices.contains($0 + 1) ? args[$0 + 1] : nil }) {
+            let out = "/tmp/pronotch-sheet-\(kind).png"
+            switch kind {
+            case "prompt": renderSnapshot(TranslatePromptSheet().environmentObject(settings), to: out)
+            case "snippet":
+                renderSnapshot(SnippetEditorSheet(isNew: true, title: .constant(""), content: .constant(""),
+                                                  onCancel: {}, onDone: {}), to: out)
+            default: renderSnapshot(CityPicker().environmentObject(settings), to: out)
+            }
+            return
+        }
         let section = args.firstIndex(of: "-section")
             .flatMap { args.indices.contains($0 + 1) ? args[$0 + 1] : nil }
-            .flatMap(SettingsSection.init(rawValue:)) ?? .general
+            .flatMap(SettingsSection.init(rawValue:)) ?? .notch
         let height = args.firstIndex(of: "-height")
             .flatMap { args.indices.contains($0 + 1) ? Double(args[$0 + 1]) : nil } ?? 540
         let root = SettingsView(initialSection: section, windowHeight: height)

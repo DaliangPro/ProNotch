@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// AI：服务商、联网搜索、截图翻译三块放一页（大梁老师 2026-12-12：原先拆成闪问 / 截图 / 模型配置三页，每页只有两三行）。
+/// AI：服务商、闪问、截图翻译三块放一页（大梁老师 2026-12-12：原先拆成闪问 / 截图 / 模型配置三页，每页只有两三行）。
 /// 服务商一行一家，点「编辑」进弹层；闪问的模型与深度思考在闪问对话框里切，这里不重复。
 /// 联网搜索只走 DeepSeek，Key 借服务商里 DeepSeek 那把，这里只报状态、给个「测试」
 struct AIPage: View {
@@ -18,8 +18,8 @@ struct AIPage: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            SettingsSectionHeader(text: "服务商") {
-                TextButton(title: "新增") { editing = EditTarget(id: chatStore.createProvider(), isNew: true) }
+            SettingsSectionHeader(text: "服务商", first: true) {
+                IconButton(icon: "plus", help: "新增服务商") { editing = EditTarget(id: chatStore.createProvider(), isNew: true) }
             }
             if chatStore.providers.isEmpty {
                 SettingsNote(text: "还没有服务商")
@@ -34,11 +34,12 @@ struct AIPage: View {
                 }
             }
 
+            SectionLabel(text: "闪问")
             SettingsCard {
                 SettingsRow(title: "联网搜索") {
                     HStack(spacing: 12) {
                         searchTestStatus
-                        Text("DeepSeek").font(.system(size: 12)).foregroundColor(SettingsTheme.textMuted)
+                        Text("DeepSeek").font(SettingsFont.caption).foregroundColor(SettingsTheme.textMuted)
                         if chatStore.deepSeekProvider != nil {
                             TextButton(title: "测试") { chatStore.testSearch() }
                         }
@@ -79,7 +80,7 @@ struct AIPage: View {
                     SettingsRow(title: "提示词") {
                         HStack(spacing: 12) {
                             Text(settings.translatePrompt == SettingsStore.defaultTranslatePrompt ? "默认" : "已修改")
-                                .font(.system(size: 12)).foregroundColor(SettingsTheme.textMuted)
+                                .font(SettingsFont.caption).foregroundColor(SettingsTheme.textMuted)
                             TextButton(title: "编辑") { promptSheet = true }
                         }
                     }
@@ -101,8 +102,8 @@ struct AIPage: View {
         switch chatStore.searchTest {
         case .unknown: EmptyView()
         case .testing: ProgressView().controlSize(.small)
-        case .ok(let n): Text("搜到 \(n) 条").font(.system(size: 12)).foregroundColor(SettingsTheme.success)
-        case .failed(let reason): Text("失败").font(.system(size: 12)).foregroundColor(SettingsTheme.danger)
+        case .ok(let n): Text("搜到 \(n) 条").font(SettingsFont.caption).foregroundColor(SettingsTheme.success)
+        case .failed(let reason): Text("失败").font(SettingsFont.caption).foregroundColor(SettingsTheme.danger)
             .help(reason)
         }
     }

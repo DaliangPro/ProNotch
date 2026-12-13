@@ -3,26 +3,29 @@ import SwiftUI
 import AppKit
 @testable import ProNotch
 
-/// PageEntrance 的时序语义（闪问切页即现的机制锁）。
-///
-/// 由来（大梁老师 2026-07-31 第四轮「切进闪问卡顿」）：出场编排每次切页挂载都重播——
-/// 整页先透明 0.10s 再逐条发牌。修法是 replayOnRemount: false（挂载即现）。
-/// 像素级 A/B 在真机被换页交叉淡出污染（新旧页亮度混在一帧里分不开），
-/// 这里直接锁**时序本身**：挂载后 played 何时翻 true，确定性可测
+/// PageEntrance 的时序语义。刘海四页常驻（2026-12-12），出场只给展开时正显示的那一页播：
+/// 藏着的页直接终态；已经亮着的页不再「先藏再播」（那一下就是展开时闪过的小东西）
 @MainActor
 final class PageEntranceTests: XCTestCase {
 
     private final class Flag {
         var value = false
+        /// 曾经被写成 false 过没有（抓「先藏再播」）
+        var everHidden = false
     }
 
     /// 挂一个带 pageEntrance 的最小视图，返回读值口
-    private func mount(replayOnRemount: Bool) -> (flag: Flag, panel: NSPanel) {
+    private func mount(shown: Bool, initial: Bool) -> (flag: Flag, panel: NSPanel) {
         let flag = Flag()
-        let binding = Binding(get: { flag.value }, set: { flag.value = $0 })
+        flag.value = initial
+        let binding = Binding(get: { flag.value }, set: {
+            if !$0 { flag.everHidden = true }
+            flag.value = $0
+        })
         let host = NSHostingView(rootView: Color.clear
             .frame(width: 10, height: 10)
-            .pageEntrance(binding, active: true, replayOnRemount: replayOnRemount)
+            .pageEntrance(binding, active: true)
+            .environment(\.notchPageShown, shown)
             .environmentObject(NotchViewModel(notchRect: .zero)))
         let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 10, height: 10),
                             styleMask: [.borderless, .nonactivatingPanel],
@@ -38,21 +41,30 @@ final class PageEntranceTests: XCTestCase {
         while Date() < end { RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
     }
 
-    /// 修复语义：不重播的页，挂载后立刻亮齐——0.10s 的透明窗口不存在
-    func test挂载即现不等一拍() {
-        let (flag, panel) = mount(replayOnRemount: false)
-        defer { panel.orderOut(nil as Any?) }
-        spin(0.05)   // 只给 .task 一个起跑的机会，远小于旧行为的 0.10s 延迟
-        XCTAssertTrue(flag.value, "replayOnRemount=false 挂载后应立即 played=true（内容即现）")
-    }
-
-    /// 旧语义仍保留给其他页：挂载后先透明（0.05s 时还没翻），0.10s 延迟后才播
-    func test重播页先透明后起播() {
-        let (flag, panel) = mount(replayOnRemount: true)
+    /// 正显示的页：先停在起点，0.10s 后起播
+    func test正显示的页先透明后起播() {
+        let (flag, panel) = mount(shown: true, initial: false)
         defer { panel.orderOut(nil as Any?) }
         spin(0.05)
-        XCTAssertFalse(flag.value, "重播页在 0.10s 延迟内应仍是透明起点")
+        XCTAssertFalse(flag.value, "0.10s 延迟内应仍是起点")
         spin(0.25)
         XCTAssertTrue(flag.value, "延迟过后应翻 true 起播出场")
+    }
+
+    /// 藏着的页：直接终态，切过去时内容已就位
+    func test藏着的页直接终态() {
+        let (flag, panel) = mount(shown: false, initial: false)
+        defer { panel.orderOut(nil as Any?) }
+        spin(0.05)
+        XCTAssertTrue(flag.value, "藏着的页不播出场，应立即 played=true")
+    }
+
+    /// 已经亮着的页：不许先藏再播
+    func test已亮着的页不先藏再播() {
+        let (flag, panel) = mount(shown: true, initial: true)
+        defer { panel.orderOut(nil as Any?) }
+        spin(0.3)
+        XCTAssertTrue(flag.value)
+        XCTAssertFalse(flag.everHidden, "亮着的页被写回 false 就会闪一下")
     }
 }

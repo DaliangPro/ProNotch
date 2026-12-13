@@ -26,7 +26,7 @@ final class NotchViewModel: ObservableObject {
         var icon: String {
             switch self {
             case .launcher: return "square.grid.2x2"
-            case .chat: return "bolt"
+            case .chat: return "sparkle"   // 四角星，与设置窗 AI 页同一个图标（2026-12-12）
             case .usage: return "gauge.with.needle"
             case .widgets: return "square.grid.2x2"   // 四宫格（大梁老师从候选 A 选定）
             }

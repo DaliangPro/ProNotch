@@ -11,6 +11,8 @@ struct ChatModeSnapshot: Equatable, Codable, Sendable {
     var networkEnabled: Bool
     var reasoningEnabled: Bool
     var submittedAt: Date
+    /// 提交时的思考强度（低 / 中 / 高）。老消息没有，元信息退回只写「深度思考」
+    var reasoningLevel: String? = nil
 }
 
 /// 一条联网来源（任务书 §18）。
@@ -56,7 +58,9 @@ struct ChatMessage: Identifiable, Equatable, Codable, Sendable {
         if let snapshot {
             if !snapshot.modelDisplayName.isEmpty { parts.append(snapshot.modelDisplayName) }
             if snapshot.networkEnabled { parts.append("联网") }
-            if snapshot.reasoningEnabled { parts.append("深度思考") }
+            if snapshot.reasoningEnabled {
+                parts.append(snapshot.reasoningLevel.map { "思考 · \($0)" } ?? "深度思考")
+            }
         }
         if let searchResultCount, searchResultCount > 0 { parts.append("\(searchResultCount) 个来源") }
         if stopped { parts.append("已停止") }
@@ -187,10 +191,15 @@ final class ChatStore: ObservableObject {
     @Published var webSearchEnabled: Bool {
         didSet { env.defaults.set(webSearchEnabled, forKey: "chatWebSearchEnabled") }
     }
-    /// 深度思考开关（切换即持久化）。默认开＝什么都不发、随服务端默认走；
-    /// 关掉才在请求体里加 thinking:{type:disabled}——DeepSeek v4 这类混合模型闲聊时不必先想一轮
-    @Published var thinkingEnabled: Bool {
-        didSet { env.defaults.set(thinkingEnabled, forKey: PrefKey.chatThinkingEnabled) }
+    /// 思考强度（切换即持久化）。关＝请求体加 thinking:{type:disabled}；
+    /// 低 / 中 / 高＝加 reasoning_effort。所有模型共用，模型不认就不起作用
+    @Published var thinkingLevel: ThinkingLevel {
+        didSet { env.defaults.set(thinkingLevel.rawValue, forKey: PrefKey.chatThinkingLevel) }
+    }
+    /// 开关视角：打开时回到「中」
+    var thinkingEnabled: Bool {
+        get { thinkingLevel != .off }
+        set { thinkingLevel = newValue ? (thinkingLevel == .off ? .medium : thinkingLevel) : .off }
     }
     /// 温和提醒（非报错）：如「模型不支持关闭深度思考，已按开启处理」。
     /// 与 errorText 分开——它不是失败，回复照常出，不该染成红字
@@ -244,7 +253,8 @@ final class ChatStore: ObservableObject {
         ChatRequestConfig(providerID: currentProviderID, baseURL: baseURL,
                           apiKey: apiKey, model: model,
                           searchKey: searchKey,
-                          thinking: thinkingEnabled)
+                          thinking: thinkingEnabled,
+                          effort: thinkingLevel.effort)
     }
 
     // MARK: - 联网搜索（DeepSeek）
@@ -311,8 +321,12 @@ final class ChatStore: ObservableObject {
         apiKey = testKey
         draftAPIKey = testKey
         webSearchEnabled = defaults.bool(forKey: "chatWebSearchEnabled")
-        // 没存过＝开（与服务端默认一致），不能用 bool(forKey:) —— 那样老用户一升级就被静默关掉
-        thinkingEnabled = defaults.object(forKey: PrefKey.chatThinkingEnabled) as? Bool ?? true
+        // 强度档没存过就从老的开关迁移：关过＝关，开着或没存过＝中
+        if let raw = defaults.string(forKey: PrefKey.chatThinkingLevel), let level = ThinkingLevel(rawValue: raw) {
+            thinkingLevel = level
+        } else {
+            thinkingLevel = (defaults.object(forKey: PrefKey.chatThinkingEnabled) as? Bool ?? true) ? .medium : .off
+        }
         // 模型列表持久化：右上角切换器不用每次先点「获取模型」
         availableModels = defaults.stringArray(forKey: "chatAvailableModels") ?? []
         customModels = defaults.stringArray(forKey: "chatCustomModels") ?? []
@@ -521,27 +535,6 @@ final class ChatStore: ObservableObject {
         selectModel(model)
     }
 
-    /// 新增一套空配置并切过去；当前已是空壳则复用，不堆空配置
-    func addProvider() {
-        if let cur = providers.first(where: { $0.id == currentProviderID }),
-           cur.baseURL.isEmpty, cur.model.isEmpty {
-            return
-        }
-        let p = APIProvider(name: "新配置", baseURL: "", model: "",
-                            keychainAccount: "chatAPIKey-\(UUID().uuidString)")
-        providers.append(p)
-        // 直接切过去（activateProvider 有「同 id 不切」保护，先落库再切）
-        persistProviders()
-        currentProviderID = p.id
-        providerRevision += 1
-        applyCurrentProviderToFields()
-        apiKey = ""
-        draftAPIKey = ""
-        connectivity = .unknown
-        fetchError = nil
-        persistProviders()
-    }
-
     /// 删除一套配置（至少保留一套）：连带清掉它的钥匙串 Key，删的是当前套则切到第一套
     func deleteProvider(_ id: UUID) {
         guard providers.count > 1 else { return }
@@ -711,44 +704,6 @@ final class ChatStore: ObservableObject {
         return report
     }
 
-    /// 把表单草稿提交为正式设置并持久化
-    func saveSettings() {
-        baseURL = draftBaseURL.trimmingCharacters(in: .whitespaces)
-        apiKey = draftAPIKey.trimmingCharacters(in: .whitespaces)
-        model = draftModel.trimmingCharacters(in: .whitespaces)
-        providerRevision += 1   // 端点/Key/模型都可能变，在途的异步结果一律作废
-        draftBaseURL = baseURL
-        draftAPIKey = apiKey
-        draftModel = model
-        let defaults = env.defaults
-        defaults.set(baseURL, forKey: PrefKey.chatBaseURL)
-        defaults.set(model, forKey: PrefKey.chatModel)
-        // 写回当前套配置存档（名称、URL、模型、模型列表），Key 存这套自己的钥匙串账号
-        let account = currentKeychainAccount
-        if let i = providers.firstIndex(where: { $0.id == currentProviderID }) {
-            let trimmedName = draftName.trimmingCharacters(in: .whitespaces)
-            providers[i].name = trimmedName.isEmpty ? Self.inferName(from: baseURL) : trimmedName
-            providers[i].baseURL = baseURL
-            providers[i].model = model
-            providers[i].fetchedModels = availableModels
-            providers[i].customModels = customModels
-            draftName = providers[i].name
-            persistProviders()
-        }
-        // Key 只进钥匙串，不落明文配置
-        env.saveKey(apiKey, account: account)
-        refreshDeepSeekKey()
-        AppLog.chat.info("已保存 AI 设置，端点: \(LogRedaction.endpoint(try? self.currentRequestConfig().chatCompletionsURL()), privacy: .public)")
-        checkConnectivity(force: true)
-    }
-
-    /// 接口弹层「取消」：丢掉未提交的草稿，回到当前套已保存的值
-    func revertDrafts() {
-        applyCurrentProviderToFields()
-        draftAPIKey = apiKey
-        fetchError = nil
-    }
-
     /// 连通检测：拉一次模型列表（不消耗 token）。60 秒内不重复，force 强制
     func checkConnectivity(force: Bool = false) {
         guard isConfigured else {
@@ -857,24 +812,6 @@ final class ChatStore: ObservableObject {
         return out
     }
 
-    /// 往当前套的模型列表添加一个模型（设置页用）：只入列表、不切当前，重名不收
-    func addModelToList(_ name: String) {
-        let trimmed = name.trimmingCharacters(in: .whitespaces)
-        guard !trimmed.isEmpty,
-              !customModels.contains(trimmed), !availableModels.contains(trimmed) else { return }
-        customModels.append(trimmed)
-        env.defaults.set(customModels, forKey: "chatCustomModels")
-        syncCurrentProviderModels()
-        AppLog.chat.info("已添加模型到列表: \(trimmed, privacy: .private)")
-    }
-
-    /// 移除手动添加的模型；正在用的不强制切走（列表里仍会显示当前模型）
-    func removeCustomModel(_ name: String) {
-        customModels.removeAll { $0 == name }
-        env.defaults.set(customModels, forKey: "chatCustomModels")
-        syncCurrentProviderModels()
-    }
-
     /// 「截图问 AI」入口：压缩截图挂为待发附件，并请求输入框聚焦
     func attachScreenshot(_ image: NSImage) {
         draftAttachment = Self.jpegAttachment(from: image)
@@ -943,7 +880,8 @@ final class ChatStore: ObservableObject {
             modelDisplayName: ModelDisplayName.of(model),
             networkEnabled: webSearchEnabled,
             reasoningEnabled: thinkingEnabled,
-            submittedAt: Date())))
+            submittedAt: Date(),
+            reasoningLevel: thinkingEnabled ? thinkingLevel.title : nil)))
         if let i = currentIndex {
             // 首条用户消息当侧栏标题（压掉换行，取一行放得下的长度）。
             // 只发了图没打字就没有话可取——给个中性标签，不替他编一句问话
@@ -964,11 +902,29 @@ final class ChatStore: ObservableObject {
         }
     }
 
+    /// 一眼就不需要联网的问题：不发「要不要搜」的规划请求，直接答，省掉一次等待。
+    /// 只收最有把握的几类，拿不准的照旧交给规划器判断（漏判的代价是多等一次，误判是答旧信息）：
+    /// 很短的寒暄、带代码块、明说要翻译 / 改写 / 润色手头内容的
+    nonisolated static func obviouslyNoSearch(_ question: String) -> Bool {
+        let q = question.trimmingCharacters(in: .whitespacesAndNewlines)
+        if q.contains("```") { return true }
+        let greetings: Set<String> = ["你好", "您好", "嗨", "谢谢", "多谢", "好的", "好", "嗯", "ok", "OK",
+                                      "hi", "hello", "thanks", "thank you", "收到", "明白"]
+        let bare = q.trimmingCharacters(in: CharacterSet(charactersIn: "!！。.?？~～ "))
+        if greetings.contains(bare) || greetings.contains(bare.lowercased()) { return true }
+        let editVerbs = ["翻译", "译成", "改写", "润色", "校对", "translate", "rewrite", "polish", "proofread"]
+        let head = q.prefix(12).lowercased()
+        return editVerbs.contains { head.contains($0) }
+    }
+
     /// 完整一轮：可选联网搜索（查询改写 → 搜索 → 结果注入最后一条用户消息）→ 流式请求
     private func run(question: String, history: [[String: Any]], config: ChatRequestConfig) async {
         var payload = history
-        // 只发了图没打字：没有可搜的词，规划、搜索这一整段都是空跑，直接交给模型看图
-        if webSearchEnabled, !question.isEmpty {
+        // 只发了图没打字：没有可搜的词，规划、搜索这一整段都是空跑，直接交给模型看图。
+        // 没配 DeepSeek（没有搜索 Key）也整段跳过——以前开关能开、一搜就报错。
+        // 一眼就不用搜的问题（见 obviouslyNoSearch）连「要不要搜」的规划请求都省掉
+        if webSearchEnabled, !question.isEmpty, !config.searchKey.isEmpty,
+           !Self.obviouslyNoSearch(question) {
             do {
                 // 先规划：要不要联网、拆几条查询、限不限时间（规划失败则退回拿原话搜一次）。
                 // **这一段不显示「联网搜索中」**：此刻还没决定要不要搜，写成搜索中是假的。
@@ -1356,18 +1312,22 @@ final class ChatStore: ObservableObject {
         request.setValue("Bearer \(config.apiKey)", forHTTPHeaderField: "Authorization")
         let disable = ThinkingSupport.shared.shouldSendDisabled(
             thinkingOn: config.thinking, baseURL: config.baseURL, model: config.model)
+        let effort = ThinkingSupport.shared.effortToSend(
+            config.effort, baseURL: config.baseURL, model: config.model)
         request.httpBody = try JSONSerialization.data(
-            withJSONObject: Self.requestBody(payload, config: config, stream: false, disableThinking: disable))
+            withJSONObject: Self.requestBody(payload, config: config, stream: false,
+                                             disableThinking: disable, effort: effort))
         var (data, response) = try await env.transport.data(for: request)
-        // 模型不认 thinking 字段：摘掉重发。这是轻量内部任务（查询改写），
+        // 模型不认思考字段（thinking / reasoning_effort）：摘掉重发。这是轻量内部任务（查询改写），
         // 不弹提醒——正式对话那一路会说，不必重复打扰
-        if disable, let http = response as? HTTPURLResponse, (400...499).contains(http.statusCode),
+        if disable || effort != nil, let http = response as? HTTPURLResponse, (400...499).contains(http.statusCode),
            !ThinkingSupport.isContentRejection(String(decoding: data, as: UTF8.self)) {
             request.httpBody = try JSONSerialization.data(
                 withJSONObject: Self.requestBody(payload, config: config, stream: false, disableThinking: false))
             let retry = try await env.transport.data(for: request)
             if let h = retry.1 as? HTTPURLResponse, h.statusCode == 200 {
-                ThinkingSupport.shared.markUnsupported(baseURL: config.baseURL, model: config.model)
+                if disable { ThinkingSupport.shared.markUnsupported(baseURL: config.baseURL, model: config.model) }
+                if effort != nil { ThinkingSupport.shared.markEffortUnsupported(baseURL: config.baseURL, model: config.model) }
                 (data, response) = retry
             }
         }
@@ -1463,9 +1423,11 @@ final class ChatStore: ObservableObject {
     /// 对话请求体。`thinking` 只在「用户关了开关 且 该模型没被记为不支持」时才写进去——
     /// 开着＝不写这个字段、随服务端默认走，别家接口就不会因为一个陌生键平白 4xx。internal 供测试
     static func requestBody<M>(_ messages: [M], config: ChatRequestConfig,
-                               stream: Bool, disableThinking: Bool) -> [String: Any] {
+                               stream: Bool, disableThinking: Bool,
+                               effort: String? = nil) -> [String: Any] {
         var body: [String: Any] = ["model": config.model, "messages": messages, "stream": stream]
         if disableThinking { body["thinking"] = ThinkingSupport.disabledField }
+        if let effort { body["reasoning_effort"] = effort }
         return body
     }
 
@@ -1483,8 +1445,11 @@ final class ChatStore: ObservableObject {
             request.setValue("Bearer \(config.apiKey)", forHTTPHeaderField: "Authorization")
             let disable = ThinkingSupport.shared.shouldSendDisabled(
                 thinkingOn: config.thinking, baseURL: config.baseURL, model: config.model)
+            let effort = ThinkingSupport.shared.effortToSend(
+                config.effort, baseURL: config.baseURL, model: config.model)
             request.httpBody = try JSONSerialization.data(
-                withJSONObject: Self.requestBody(payload, config: config, stream: true, disableThinking: disable))
+                withJSONObject: Self.requestBody(payload, config: config, stream: true,
+                                                 disableThinking: disable, effort: effort))
 
             var (lines, response) = try await env.transport.stream(for: request)
             if let http = response as? HTTPURLResponse, http.statusCode != 200 {
@@ -1497,14 +1462,21 @@ final class ChatStore: ObservableObject {
                 // 用户关了深度思考、模型却不认这个字段：摘掉重发一次。
                 // 这不是失败，别把用户吓成接口挂了——重发成功就只留一句提醒
                 var recovered = false
-                if disable, (400...499).contains(http.statusCode), !ThinkingSupport.isContentRejection(detail) {   // 审核拦截与 thinking 无关，不重发
+                // 强度字段不认同理：摘掉重发，但**不提醒**——强度不起作用是预期内的
+                if disable || effort != nil, (400...499).contains(http.statusCode), !ThinkingSupport.isContentRejection(detail) {   // 审核拦截与思考字段无关，不重发
                     request.httpBody = try JSONSerialization.data(
                         withJSONObject: Self.requestBody(payload, config: config, stream: true, disableThinking: false))
                     let retry = try await env.transport.stream(for: request)
                     if let h = retry.1 as? HTTPURLResponse, h.statusCode == 200 {
-                        ThinkingSupport.shared.markUnsupported(baseURL: config.baseURL, model: config.model)
-                        noticeText = ThinkingSupport.notice
-                        AppLog.chat.info("模型不支持关闭深度思考，已按开启重发")
+                        if disable {
+                            ThinkingSupport.shared.markUnsupported(baseURL: config.baseURL, model: config.model)
+                            noticeText = ThinkingSupport.notice
+                            AppLog.chat.info("模型不支持关闭深度思考，已按开启重发")
+                        }
+                        if effort != nil {
+                            ThinkingSupport.shared.markEffortUnsupported(baseURL: config.baseURL, model: config.model)
+                            AppLog.chat.info("模型不认思考强度，已摘掉重发")
+                        }
                         (lines, response) = retry
                         recovered = true
                     }

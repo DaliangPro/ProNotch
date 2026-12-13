@@ -7,11 +7,13 @@ import SwiftUI
 /// 强调色（开关、滑块、弹层主按钮、录快捷键）跟随系统强调色，不自定义；
 /// 自定义彩色只留错误/破坏性与连接正常两种。Agent 品牌点与颜色行是内容色，不算界面色。
 enum SettingsTheme {
-    /// 窗口底
+    /// 输入框、内嵌块的底
     static let bg = Color(hex: "#262626")
-    /// 侧栏：比窗口底深一档
-    static let sidebar = Color(hex: "#1F1F1F")
-    /// 卡片、弹层：比窗口底亮一档
+    /// 窗框：侧栏和卡片都直接落在上面（Arc / Dia 式：侧栏融进窗框，卡片浮在窗框上）
+    static let frame = Color(hex: "#181818")
+    /// 浮在窗框上的卡片
+    static let surface = Color(hex: "#2A2A2A")
+    /// 弹层
     static let card = Color(hex: "#303030")
     /// 最深一档
     static let notchStrip = Color(hex: "#141414")
@@ -29,7 +31,9 @@ enum SettingsTheme {
     static let success = Color(hex: "#65BB30")
 
     /// 侧栏当前项
-    static let sidebarSelected = Color.white.opacity(0.08)
+    static let sidebarSelected = Color.white.opacity(0.10)
+    /// 侧栏悬停预览：比选中淡一半
+    static let sidebarHover = Color.white.opacity(0.05)
     /// 选片 / 分段控件点亮
     static let fillOn = Color.white.opacity(0.18)
     /// 磁贴点亮（磁贴直接落在窗口底上，比卡片里的选片再亮一点才看得出）
@@ -40,4 +44,16 @@ enum SettingsTheme {
     static let segmentBg = Color.white.opacity(0.06)
     /// 开关关闭态轨道
     static let switchOff = Color.white.opacity(0.2)
+}
+
+/// 设置窗字号只有四级（大梁老师 2026-12-12 要求统一层级）。图标的字号不算在内，按图形大小单配
+enum SettingsFont {
+    /// 弹层、弹出框的标题
+    static let title = Font.system(size: 15, weight: .medium)
+    /// 正文：行标题、侧栏名、输入框里的字
+    static let body = Font.system(size: 13)
+    /// 辅助：当前值、副标题、说明、分段与选片里的字
+    static let caption = Font.system(size: 12)
+    /// 强调的小字：分组小标题、按钮、已录的快捷键
+    static let label = Font.system(size: 12, weight: .medium)
 }

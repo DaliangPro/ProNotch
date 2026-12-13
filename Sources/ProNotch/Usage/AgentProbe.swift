@@ -5,7 +5,7 @@ import SwiftUI
 /// 会话榜一体联动；不勾选则完全不读它的任何文件、不发它的任何请求。
 ///
 /// 各家能力不同（supportsQuota / supportsGlow），界面按能力诚实渲染：
-/// 不支持的能力不显示、不假装。零能力的「仅发现」工具见 `DiscoveredTool`，不进本枚举。
+/// 不支持的能力不显示、不假装。
 enum AgentKind: String, CaseIterable, Identifiable, Codable {
     case claude, codex, grok, antigravity
     var id: String { rawValue }
@@ -43,7 +43,7 @@ enum AgentKind: String, CaseIterable, Identifiable, Codable {
         switch self {
         case .claude: return "#D97757"
         case .codex: return "#64D2FF"
-        case .grok: return "#8E8E93"
+        case .grok: return "#F2F2F2"         // 官方标志黑白，深色界面上用白
         case .antigravity: return "#4285F4"   // Google 蓝
         }
     }
@@ -151,39 +151,5 @@ enum AgentProbe {
 
     private static func mtime(_ url: URL) -> Date? {
         (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
-    }
-}
-
-// MARK: - 仅发现层：认识但暂无监控能力的本机 AI 工具
-
-/// 检测到但当前零能力（无额度、无光晕）的工具——设置页只列出「已发现」，
-/// 不给开关、不假装能监控；某家能力打通后升进 `AgentKind`
-struct DiscoveredTool: Identifiable {
-    let name: String
-    let dirLabel: String   // 特征目录的展示写法，如 "~/.gemini"
-    let letter: String     // 无品牌折线，字母徽记兜底
-    var id: String { name }
-}
-
-extension AgentProbe {
-    /// 特征库：名称 + 特征目录（相对 home）+ 徽记字母
-    private static let knownTools: [(name: String, dir: String, letter: String)] = [
-        ("Gemini CLI", ".gemini", "G"),
-        ("Factory Droid", ".factory", "D"),
-        ("MiniMax Agent", ".minimax-agent", "M"),
-        ("OpenCode", ".config/opencode", "O"),
-        ("iFlow CLI", ".iflow", "i"),
-        ("Qwen Code", ".qwen", "Q"),
-        ("ZCode（智谱）", ".zcode", "Z"),
-    ]
-
-    /// 只返回本机存在的（未装的不列——零能力家列一排「未发现」没有信息量）
-    static func detectTools() -> [DiscoveredTool] {
-        let fm = FileManager.default
-        let home = fm.homeDirectoryForCurrentUser
-        return knownTools.compactMap { t in
-            guard fm.fileExists(atPath: home.appendingPathComponent(t.dir).path) else { return nil }
-            return DiscoveredTool(name: t.name, dirLabel: "~/\(t.dir)", letter: t.letter)
-        }
     }
 }

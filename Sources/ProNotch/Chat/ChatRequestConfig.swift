@@ -17,6 +17,8 @@ struct ChatRequestConfig: Sendable, Equatable {
     let searchKey: String
     /// 深度思考。true=不干预、随服务端默认；false=请求体里显式发 thinking:{type:disabled}
     let thinking: Bool
+    /// 思考强度（`reasoning_effort` 取值：low / medium / high）。nil＝不发，随服务端默认
+    var effort: String? = nil
 
     var isConfigured: Bool { !baseURL.isEmpty && !apiKey.isEmpty && !model.isEmpty }
 

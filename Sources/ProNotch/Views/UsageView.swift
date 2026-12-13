@@ -6,12 +6,20 @@ struct UsageView: View {
     @EnvironmentObject var settings: SettingsStore
     @EnvironmentObject var quickActions: QuickActionsStore
     @EnvironmentObject var vm: NotchViewModel
+    @Environment(\.notchPageShown) private var pageShown
     /// 出场动画开关：卡片错落浮入，进度条随后从 0 充能到当前值
     @State private var entrancePlayed = false
+    /// 长按拖动换来的顺序（存档）；显示时与设置里勾选的家合并
+    @State private var order: [AgentKind] = CardOrderStore.saved(Self.orderKey)
+    @StateObject private var reorder = CardReorderModel<AgentKind>()
+    private static let orderKey = "quotaCardOrder"
 
     var body: some View {
-        // 只渲染勾选且有额度可查的家；顺序固定按枚举序，卡片不跳位
-        let enabled = AgentKind.allCases.filter { $0.supportsQuota && settings.enabledAgents.contains($0) }
+        // 只渲染勾选且有额度可查的家；默认按枚举序，用户可长按拖动换位
+        let enabled = CardOrderStore.merge(order, visible: AgentKind.allCases.filter {
+            $0.supportsQuota && settings.enabledAgents.contains($0)
+        })
+        let binding = Binding(get: { enabled }, set: { order = $0 })
         Group {
             if enabled.isEmpty {
                 emptyState
@@ -26,17 +34,25 @@ struct UsageView: View {
                             .opacity(entrancePlayed ? 1 : 0)
                             .animation(.easeOut(duration: 0.3)
                                 .delay(Double(i) * 0.07), value: entrancePlayed)
+                            .cardReorder(kind, order: binding, model: reorder, space: "quotaCards") {
+                                CardOrderStore.save(Self.orderKey, order: order)
+                            }
                     }
                 }
+                .coordinateSpace(name: "quotaCards")
             }
         }
-        .padding(.vertical, 14)
+        .padding(.vertical, ExpandedContentView.pageVInset)
         .padding(.horizontal, ExpandedContentView.pageHInset)   // 左右留白对齐全局基准线
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .onAppear { store.refresh() }
-        // 页面常驻，停在额度页收起再展开时 onAppear 不会再来：展开即刷（30 秒节流）
+        // 页面常驻：正显示时建好、展开、切进来都刷新（30 秒节流）；
+        // 开机预建时不刷，额度扫描不便宜
+        .onAppear { if pageShown { store.refresh() } }
         .onChange(of: vm.isExpanded) { _, expanded in
-            if expanded { store.refresh() }
+            if expanded, pageShown { store.refresh() }
+        }
+        .onChange(of: pageShown) { _, shown in
+            if shown { store.refresh() }
         }
         .pageEntrance($entrancePlayed)
     }
@@ -54,7 +70,7 @@ struct UsageView: View {
                 vm.collapseNow()   // 收起刘海，别挡住弹出的设置窗口
             } label: {
                 Text("打开设置 → Agent")
-                    .font(.system(size: 12, weight: .medium)).foregroundColor(DS.accent)
+                    .font(DS.body).foregroundColor(DS.accent)
             }
             .buttonStyle(.plain)
         }
@@ -78,12 +94,16 @@ private struct QuotaCard: View {
                     .frame(width: 13, height: 13)
                 // 标题可截断（"Antigravity" → "Antigra…"），套餐名锁单行整体保留——
                 // 卡多变窄时绝不允许套餐名折行（掉字母）
-                Text(title).font(DS.title).foregroundColor(DS.ink1)
-                    .lineLimit(1)
-                if let plan = quota?.plan, !plan.isEmpty {
-                    Text(plan)
-                        .font(DS.secondary).foregroundColor(DS.ink3)
-                        .lineLimit(1).fixedSize()
+                // 标题与灰色套餐名按文字基线对齐（字号不同，居中会让小字往上飘）
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(title).font(DS.title).foregroundColor(DS.ink1)
+                        .lineLimit(1)
+                    if let plan = quota?.plan, !plan.isEmpty {
+                        Text(plan)
+                            .font(DS.secondary).foregroundColor(DS.ink3)
+                            .baselineOffset(DS.subtitleBaselineShift(title: title, subtitle: plan))
+                            .lineLimit(1).fixedSize()
+                    }
                 }
                 Spacer()
             }
@@ -177,7 +197,7 @@ private struct WindowRow: View {
             }
             if let r = window.resetsAt, r > Date() {
                 Text("重置于 \(Self.resetText(r))")
-                    .font(DS.caption).foregroundColor(DS.ink3)
+                    .font(DS.secondary).foregroundColor(DS.ink3)
             }
         }
     }

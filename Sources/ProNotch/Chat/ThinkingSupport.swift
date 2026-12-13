@@ -1,5 +1,24 @@
 import Foundation
 
+/// 闪问的思考强度：所有模型共用这一套四档（大梁老师 2026-12-12 定），不按模型分别适配。
+/// 低 / 中 / 高 走 OpenAI 兼容的 `reasoning_effort`；模型不认就不起作用——
+/// 比如它默认就是高，调到中、低也没效果，这是预期内的，不报错也不提醒
+enum ThinkingLevel: String, CaseIterable, Sendable {
+    case off, low, medium, high
+
+    var title: String {
+        switch self {
+        case .off: return "关"
+        case .low: return "低"
+        case .medium: return "中"
+        case .high: return "高"
+        }
+    }
+
+    /// 请求体 `reasoning_effort` 的取值；关闭时不发（关闭另走 thinking:{type:disabled}）
+    var effort: String? { self == .off ? nil : rawValue }
+}
+
 /// 深度思考（`thinking` 字段）兼容层。AI 闪问与截图翻译共用一套判定——两者打的都是
 /// OpenAI 兼容的 `/chat/completions`，但只有 DeepSeek v4 这类混合模型认识
 /// `thinking:{"type":"disabled"}`，别家看见这个陌生字段会直接 4xx。
@@ -17,6 +36,20 @@ final class ThinkingSupport: @unchecked Sendable {
 
     private let lock = NSLock()
     private var unsupported = Set<String>()
+    /// 不认 `reasoning_effort` 的模型（摘掉重发成功后记下，之后不再白撞一轮 4xx）
+    private var effortUnsupported = Set<String>()
+
+    /// 这次请求要不要带 `reasoning_effort`：选了强度、且没记录过该模型不认
+    func effortToSend(_ effort: String?, baseURL: String, model: String) -> String? {
+        guard let effort else { return nil }
+        lock.lock(); defer { lock.unlock() }
+        return effortUnsupported.contains(Self.key(baseURL, model)) ? nil : effort
+    }
+
+    /// 记下「这个模型不认强度字段」。同样只在摘掉字段重发成功后才调用
+    func markEffortUnsupported(baseURL: String, model: String) {
+        lock.lock(); effortUnsupported.insert(Self.key(baseURL, model)); lock.unlock()
+    }
 
     /// 这次请求要不要带上 `thinking:{type:disabled}`：用户关了开关、且没记录过该模型不支持
     func shouldSendDisabled(thinkingOn: Bool, baseURL: String, model: String) -> Bool {
@@ -42,7 +75,7 @@ final class ThinkingSupport: @unchecked Sendable {
 
     /// 测试用：清空记录，避免用例之间互相污染
     func reset() {
-        lock.lock(); unsupported.removeAll(); lock.unlock()
+        lock.lock(); unsupported.removeAll(); effortUnsupported.removeAll(); lock.unlock()
     }
 
     /// 端点 + 模型才是一个模型的身份：同名模型挂在不同服务商下，能力可能不同

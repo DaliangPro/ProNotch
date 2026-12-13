@@ -45,7 +45,7 @@ struct ClipboardPage: View {
             }
 
             SettingsSectionHeader(text: "常用话术") {
-                TextButton(title: "新增") { beginAdd() }
+                IconButton(icon: "plus", help: "新增话术") { beginAdd() }
             }
             if !snippets.snippets.isEmpty {
                 SettingsCard {
@@ -76,29 +76,8 @@ struct ClipboardPage: View {
     }
 
     private var editorSheet: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text(editingID == nil ? "新增话术" : "编辑话术")
-                .font(.system(size: 15, weight: .medium)).foregroundColor(SettingsTheme.text)
-            ThemedTextField(placeholder: "标题（可选）", text: $draftTitle)
-            TextEditor(text: $draftContent)
-                .font(.system(size: 13)).foregroundColor(SettingsTheme.text)
-                .scrollContentBackground(.hidden).padding(8).frame(height: 150)
-                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(SettingsTheme.bg))
-            HStack(spacing: 16) {
-                Spacer()
-                TextButton(title: "取消") { editorShown = false }
-                Button { commit() } label: {
-                    Text("完成").font(.system(size: 13, weight: .medium)).foregroundColor(.white)
-                        .padding(.horizontal, 16).padding(.vertical, 6)
-                        .background(Capsule().fill(SettingsTheme.accent))
-                }
-                .buttonStyle(.plain).keyboardShortcut(.defaultAction)
-                .disabled(draftContent.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            }
-        }
-        .padding(20).frame(width: 420)
-        .background(SettingsTheme.card)
-        .preferredColorScheme(.dark)
+        SnippetEditorSheet(isNew: editingID == nil, title: $draftTitle, content: $draftContent,
+                           onCancel: { editorShown = false }, onDone: commit)
     }
 
     private func beginAdd() {
@@ -115,5 +94,32 @@ struct ClipboardPage: View {
         if let id = editingID { snippets.update(id: id, title: draftTitle, content: content) }
         else { snippets.add(title: draftTitle, content: content) }
         editorShown = false
+    }
+}
+
+/// 话术编辑弹层：标题一行与内容区同在一张卡里，上下直接相接
+struct SnippetEditorSheet: View {
+    let isNew: Bool
+    @Binding var title: String
+    @Binding var content: String
+    /// 剪贴板切换器里打开时要直接能打字（设置窗里不抢焦点）
+    var autoFocus = false
+    let onCancel: () -> Void
+    let onDone: () -> Void
+
+    var body: some View {
+        SettingsSheet(title: isNew ? "新增话术" : "编辑话术") {
+            SettingsCard {
+                SettingsRow(title: "标题") { InlineTextField(placeholder: "可选", text: $title) }
+                CardTextEditor(placeholder: "内容", text: $content, height: 150, autoFocus: autoFocus)
+            }
+            SheetFooter {
+                Spacer()
+                TextButton(title: "取消", action: onCancel)
+                PrimaryButton(title: "完成",
+                              disabled: content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                              action: onDone)
+            }
+        }
     }
 }
