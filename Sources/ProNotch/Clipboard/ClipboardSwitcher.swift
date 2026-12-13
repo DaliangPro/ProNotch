@@ -502,17 +502,20 @@ struct ClipboardSwitcherView: View {
 
     private var isSnippet: Bool { controller.mode == .snippet }
     @State private var hoverAdd = false
+    @State private var hoverSegment: String?
+    @Namespace private var segmentNS
 
     var body: some View {
         VStack(spacing: 0) {
             header
             cardStrip
         }
-        .frame(width: 980, height: 368)
+        // 顶对齐：话术为空时卡片流高度为 0，默认居中会把顶行切换器拽到面板中间
+        .frame(width: 980, height: 368, alignment: .top)
         // 不描边：窗口自带系统投影交代边界（整个界面不用线条分区）
         .background(
             RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .fill(Color.black))   // 不透明：半透明会透出底下窗口的内容，读卡片吃力
+                .fill(DS.base))   // 不透明：半透明会透出底下窗口的内容，读卡片吃力
         .overlay { if controller.editorVisible { editorOverlay } }
     }
 
@@ -526,9 +529,9 @@ struct ClipboardSwitcherView: View {
                 Button { controller.beginNewSnippet() } label: {
                     Image(systemName: "plus")
                         .font(.system(size: 13))
-                        .foregroundColor(.white.opacity(hoverAdd ? 0.92 : 0.6))
+                        .foregroundColor(DS.fg.opacity(hoverAdd ? 0.92 : 0.6))
                         .frame(width: 26, height: 26)
-                        .background(Circle().fill(Color.white.opacity(hoverAdd ? 0.08 : 0)))
+                        .background(Circle().fill(DS.fg.opacity(hoverAdd ? 0.08 : 0)))
                         .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
@@ -546,19 +549,33 @@ struct ClipboardSwitcherView: View {
             segment("话术", active: isSnippet) { controller.setMode(.snippet) }
         }
         .padding(2)
-        .background(Capsule().fill(Color.white.opacity(0.08)))
+        .background(Capsule().fill(DS.fg.opacity(0.08)))
+        // 选中胶囊在两段之间滑过去（与刘海页签同一条弹簧）。动画只圈住这枚切换，
+        // 鼠标点和键盘 Tab 切态都走这里，下面的卡片流不跟着动
+        .animation(DS.slide, value: isSnippet)
     }
 
     private func segment(_ title: String, active: Bool, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title)
                 .font(active ? DS.secondary.weight(.medium) : DS.secondary)
-                .foregroundColor(active ? .black : .white.opacity(0.6))
+                .foregroundColor(active ? .black : DS.fg.opacity(hoverSegment == title ? 0.85 : 0.6))
                 .padding(.horizontal, 16).padding(.vertical, 4)
-                .background(Capsule().fill(active ? Color.white.opacity(0.92) : Color.clear))
+                .background {
+                    // 选中段是白胶囊（深浅两色都是），浅色底上靠极柔投影浮起；
+                    // 全组共用一个几何体，切换时滑过去。悬停的另一段先垫一层淡底预告
+                    if active {
+                        Capsule().fill(Color.white.opacity(0.92))
+                            .shadow(color: .black.opacity(0.12), radius: 2, y: 1)
+                            .matchedGeometryEffect(id: "activeSegment", in: segmentNS)
+                    } else if hoverSegment == title {
+                        Capsule().fill(DS.fg.opacity(0.08))
+                    }
+                }
                 .contentShape(Capsule())   // 非选中段背景透明，不加这行就只有文字可点
         }
         .buttonStyle(.plain)
+        .onHover { hoverSegment = $0 ? title : (hoverSegment == title ? nil : hoverSegment) }
     }
 
     // MARK: 横向卡片流（历史 / 话术共用外壳）
@@ -703,7 +720,7 @@ private struct ClipboardCard: View {
             HStack {
                 Spacer()
                 Text(switcherTimeFormatter.localizedString(for: item.date, relativeTo: Date()))
-                    .font(DS.secondary).foregroundColor(.white.opacity(0.4))
+                    .font(DS.secondary).foregroundColor(DS.fg.opacity(0.4))
             }
             .padding(.top, 8)
         }
@@ -712,7 +729,7 @@ private struct ClipboardCard: View {
         // 选中靠强调色底色表示，不描边圈（整个界面不用线条分区）
         .background(
             RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(selected ? switcherAccent.opacity(0.32) : Color.white.opacity(0.06)))
+                .fill(selected ? switcherAccent.opacity(0.32) : DS.fg.opacity(0.06)))
         .scaleEffect(selected ? 1.0 : 0.97)
         .animation(.easeOut(duration: 0.15), value: selected)
     }
@@ -727,13 +744,13 @@ private struct ClipboardCard: View {
                     .aspectRatio(contentMode: .fit)               // 整图按比例缩进卡片：不裁切、不溢出，再宽再高都规整
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                Image(systemName: "photo").font(.system(size: 28)).foregroundColor(.white.opacity(0.3))
+                Image(systemName: "photo").font(.system(size: 28)).foregroundColor(DS.fg.opacity(0.3))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         case .text:
             Text((item.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines))
                 .font(DS.body)
-                .foregroundColor(.white.opacity(0.9))
+                .foregroundColor(DS.fg.opacity(0.9))
                 .lineLimit(11)
                 .multilineTextAlignment(.leading)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -829,12 +846,12 @@ private struct SnippetCard: View {
             if hasTitle {
                 Text(title ?? "")
                     .font(DS.title)
-                    .foregroundColor(.white.opacity(0.95))
+                    .foregroundColor(DS.fg.opacity(0.95))
                     .lineLimit(1)
             }
             Text(content.trimmingCharacters(in: .whitespacesAndNewlines))
                 .font(DS.body)
-                .foregroundColor(.white.opacity(0.9))
+                .foregroundColor(DS.fg.opacity(0.9))
                 .lineLimit(hasTitle ? 9 : 11)
                 .multilineTextAlignment(.leading)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -844,7 +861,7 @@ private struct SnippetCard: View {
         // 选中靠强调色底色表示，不描边圈（整个界面不用线条分区）
         .background(
             RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(selected ? switcherAccent.opacity(0.32) : Color.white.opacity(0.06)))
+                .fill(selected ? switcherAccent.opacity(0.32) : DS.fg.opacity(0.06)))
         .scaleEffect(selected ? 1.0 : 0.97)
         .animation(.easeOut(duration: 0.15), value: selected)
     }
@@ -873,11 +890,11 @@ private struct CopyableCell<Card: View>: View {
             Button { controller.copyButtonTapped(at: index) } label: {
                 Text(flashing ? "已复制" : "复制")
                     .font(DS.secondary.weight(.medium))
-                    .foregroundColor(.white.opacity(0.95))
+                    .foregroundColor(DS.fg.opacity(0.95))
                     .padding(.horizontal, 18).padding(.vertical, 4)
                     .background(Capsule().fill(selected || flashing
                                                ? switcherAccent.opacity(0.55)
-                                               : Color.white.opacity(0.12)))
+                                               : DS.fg.opacity(0.12)))
             }
             .buttonStyle(.plain)
             .opacity(shown ? 1 : 0)

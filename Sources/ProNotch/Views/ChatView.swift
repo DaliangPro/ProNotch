@@ -9,7 +9,7 @@ private struct ChatPanelFrame: ViewModifier {
     func body(content: Content) -> some View {
         content
             .background(RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(Color.white.opacity(bordered ? 0.05 : 0)))
+                .fill(DS.fg.opacity(bordered ? 0.05 : 0)))
     }
 }
 
@@ -307,9 +307,9 @@ struct ChatView: View {
             } label: {
                 Text("去设置")
                     .font(DS.secondary)
-                    .foregroundColor(.white.opacity(0.9))
+                    .foregroundColor(DS.fg.opacity(0.9))
                     .padding(.horizontal, 16).padding(.vertical, 6)
-                    .background(Capsule().fill(Color.white.opacity(0.14)))
+                    .background(Capsule().fill(DS.fg.opacity(0.14)))
             }
             .buttonStyle(.plain)
         }
@@ -322,7 +322,7 @@ struct ChatView: View {
         Rectangle()
             // 两侧已有边框，静态时分隔线隐形，仅悬停/拖拽淡显作提示
             // 静态隐形（不用线条分区），悬停/拖拽时才淡显，提示这里能拖
-            .fill(Color.white.opacity(dividerHover || dragBaseWidth != nil ? 0.28 : 0))
+            .fill(DS.fg.opacity(dividerHover || dragBaseWidth != nil ? 0.28 : 0))
             .frame(width: 1)
             .padding(.vertical, 4)
             .padding(.horizontal, 4)
@@ -452,7 +452,7 @@ struct ChatView: View {
                                 .padding(.horizontal, host.inNotch ? 9 : 12)
                                 .padding(.vertical, host.inNotch ? 4 : 6)
                                 .background(Capsule().fill(host.inNotch
-                                    ? Color.white.opacity(0.1) : ChatWindowPalette.surface2))
+                                    ? DS.fg.opacity(0.1) : ChatWindowPalette.surface2))
                         }
                         .buttonStyle(.plain)
                         .frame(maxWidth: .infinity)
@@ -485,9 +485,9 @@ struct ChatView: View {
                                 Button { store.retryLast() } label: {
                                     Text("重试")
                                         .font(DS.body)
-                                        .foregroundStyle(.white.opacity(0.9))
+                                        .foregroundStyle(DS.fg.opacity(0.9))
                                         .padding(.horizontal, 10).padding(.vertical, 3)
-                                        .background(Capsule().fill(Color.white.opacity(0.12)))
+                                        .background(Capsule().fill(DS.fg.opacity(0.12)))
                                 }
                                 .buttonStyle(.plain)
                             }
@@ -567,7 +567,7 @@ struct ChatView: View {
                     } label: {
                         Image(systemName: "arrow.down")
                             .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(.white.opacity(0.75))
+                            .foregroundStyle(DS.fg.opacity(0.75))
                             .frame(width: 32, height: 32)
                             .background(Circle().fill(ChatWindowPalette.surface2))
                             .shadow(color: .black.opacity(0.35), radius: 8, y: 2)
@@ -623,7 +623,7 @@ struct ChatView: View {
                 } label: {
                     Image(systemName: "globe")
                         .font(.system(size: 13))
-                        .foregroundColor(store.webSearchEnabled ? DS.accent : .white.opacity(0.35))
+                        .foregroundColor(store.webSearchEnabled ? DS.accent : DS.fg.opacity(0.35))
                         .frame(height: Self.composerRow)
                 }
                 .buttonStyle(.plain)
@@ -641,7 +641,7 @@ struct ChatView: View {
         //（分支在 body 里，`if store.isConfigured, !host.inNotch` 先把独立窗吃掉了）
         .padding(.horizontal, Self.composerTextInset)
         .padding(.vertical, 4)
-        .background(RoundedRectangle(cornerRadius: 10).fill(Color.white.opacity(0.08)))
+        .background(RoundedRectangle(cornerRadius: 10).fill(DS.fg.opacity(0.08)))
     }
 
     /// 刘海输入框一行的高度：与 ModelSwitcher 的胶囊高 28 一致，整行同一条中线
@@ -653,12 +653,12 @@ struct ChatView: View {
             // 默认单行、随内容增长到最多 6 行：粘贴带换行的内容也能看全
             TextField("", text: $store.draftMessage,
                       prompt: Text(ChatComposer.notchPlaceholder)
-                          .foregroundColor(.white.opacity(0.3)),
+                          .foregroundColor(DS.fg.opacity(0.3)),
                       axis: .vertical)
                 .textFieldStyle(.plain)
                 .lineLimit(1...6)
                 .font(DS.body)
-                .foregroundColor(.white)
+                .foregroundColor(DS.fg)
                 // 单行时与右侧 28 高的模型胶囊、开关同一条中线；多行时自然长高
                 .frame(minHeight: Self.composerRow)
                 .focused($inputFocused)
@@ -686,7 +686,7 @@ struct ChatView: View {
                 } label: {
                     Image(systemName: "stop.circle.fill")
                         .font(.system(size: 16))
-                        .foregroundColor(.white.opacity(0.7))
+                        .foregroundColor(DS.fg.opacity(0.7))
                         .frame(height: Self.composerRow)
                 }
                 .buttonStyle(.plain)
@@ -702,7 +702,7 @@ struct ChatView: View {
                     // 有内容才亮成强调色：一眼看出「现在能发」
                     Image(systemName: "arrow.up.circle.fill")
                         .font(.system(size: 16))
-                        .foregroundColor(sendable ? DS.accent : .white.opacity(0.25))
+                        .foregroundColor(sendable ? DS.accent : DS.fg.opacity(0.25))
                         .frame(height: Self.composerRow)
                 }
                 .buttonStyle(.plain)
@@ -762,7 +762,7 @@ struct ChatView: View {
                 if store.isStreaming {
                     Button { store.stopStreaming() } label: {
                         Image(systemName: "stop.fill").font(.system(size: 10, weight: .bold))
-                            .foregroundStyle(.white)
+                            .foregroundStyle(Color.white)
                             .frame(width: 27, height: 27)
                             .background(Circle().fill(.secondary))
                     }
@@ -774,10 +774,10 @@ struct ChatView: View {
                         draft: store.draftMessage, hasAttachment: store.draftAttachment != nil)
                     Button { sendDraft() } label: {
                         Image(systemName: "arrow.up").font(.system(size: 11, weight: .bold))
-                            .foregroundStyle(sendable ? AnyShapeStyle(Color.black)
+                            .foregroundStyle(sendable ? AnyShapeStyle(DS.base)
                                                       : AnyShapeStyle(.secondary))
                             .frame(width: 27, height: 27)
-                            .background(Circle().fill(sendable ? AnyShapeStyle(.white)
+                            .background(Circle().fill(sendable ? AnyShapeStyle(DS.fg)
                                                                : AnyShapeStyle(.quaternary)))
                     }
                     .buttonStyle(.plain)
@@ -886,9 +886,9 @@ private struct NewConversationHeader: View {
             Button(action: action) {
                 Image(systemName: "plus")
                     .font(.system(size: 13))
-                    .foregroundColor(.white.opacity(hovering ? 0.92 : 0.6))
+                    .foregroundColor(DS.fg.opacity(hovering ? 0.92 : 0.6))
                     .frame(width: 24, height: 24)
-                    .background(Circle().fill(Color.white.opacity(hovering ? 0.08 : 0)))
+                    .background(Circle().fill(DS.fg.opacity(hovering ? 0.08 : 0)))
                     .contentShape(Circle())
             }
             .buttonStyle(.plain)
@@ -914,7 +914,7 @@ private struct ConversationRow: View {
             HStack(spacing: 4) {
                 Text(conv.title.isEmpty ? "新对话" : conv.title)
                     .font(DS.body)
-                    .foregroundColor(.white.opacity(isCurrent ? 0.92 : 0.6))
+                    .foregroundColor(DS.fg.opacity(isCurrent ? 0.92 : 0.6))
                     .lineLimit(1)
                 Spacer(minLength: 0)
                 if isStreaming {
@@ -923,7 +923,7 @@ private struct ConversationRow: View {
                     Button(action: delete) {
                         Image(systemName: "xmark.circle.fill")
                             .font(.system(size: 10))
-                            .foregroundColor(.white.opacity(0.45))
+                            .foregroundColor(DS.fg.opacity(0.45))
                     }
                     .buttonStyle(.plain)
                     .help("删除该对话")
@@ -933,7 +933,7 @@ private struct ConversationRow: View {
         .padding(.horizontal, 8)
         .padding(.vertical, 6)
         .background(RoundedRectangle(cornerRadius: 7, style: .continuous)
-            .fill(Color.white.opacity(isCurrent ? 0.12 : (hovering ? 0.06 : 0))))
+            .fill(DS.fg.opacity(isCurrent ? 0.12 : (hovering ? 0.06 : 0))))
         .contentShape(Rectangle())
         .onTapGesture(perform: select)
         .onHover { hovering = $0 }
@@ -1000,7 +1000,7 @@ private struct WindowToolChip<Icon: View>: View {
             .frame(height: 28)
             .background {
                 Capsule().fill(on ? accent.opacity(0.12)
-                                  : Color.white.opacity(hovering ? 0.07 : 0))
+                                  : DS.fg.opacity(hovering ? 0.07 : 0))
             }
             // 热区 32 高（任务书 §10.2.5 / §16.5），视觉仍是 28
             .frame(height: 32)
@@ -1060,7 +1060,7 @@ private struct MessageBubble: View {
                             .controlSize(.small)
                         Text(searching ? "正在联网搜索…" : "正在生成…")
                             .font(windowStyle ? .system(size: 13) : DS.secondary)
-                            .foregroundColor(.white.opacity(windowStyle ? 0.64 : 0.5))
+                            .foregroundColor(DS.fg.opacity(windowStyle ? 0.64 : 0.5))
                     }
                     .padding(4)
                     // 读屏只播报这一句「开始」，不逐字跟读流式正文（任务书 §16.7）
@@ -1116,7 +1116,7 @@ private struct MessageBubble: View {
                                 message.content, size: type.body,
                                 weight: type.bodyWeight,
                                 color: windowStyle ? Color(nsColor: .labelColor)
-                                                   : .white.opacity(0.9),
+                                                   : DS.fg.opacity(0.9),
                                 lineSpacing: type.lineSpacing))
                         }
                     }
@@ -1141,7 +1141,7 @@ private struct MessageBubble: View {
                         .fill(ChatWindowPalette.surface2)
                 } else {
                     RoundedRectangle(cornerRadius: 10)
-                        .fill(Color.white.opacity(message.role == .user ? 0.16 : 0.06))
+                        .fill(DS.fg.opacity(message.role == .user ? 0.16 : 0.06))
                 }
             }
             if message.role == .assistant, !flatOnCanvas { Spacer(minLength: 80) }
@@ -1205,7 +1205,7 @@ private struct MessageBubble: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(source.title)
                                 .font(DS.body)
-                                .foregroundStyle(.white.opacity(0.88))
+                                .foregroundStyle(DS.fg.opacity(0.88))
                                 .lineLimit(2)
                                 .multilineTextAlignment(.leading)
                             // 域名 + 发布时间。发布时间只有搜索引擎真给了才有，

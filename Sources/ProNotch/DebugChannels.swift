@@ -95,51 +95,169 @@ extension AppDelegate {
     }
 
     /// 取显式入参而非读 `env`：-snapshotDocs 那条路径跑在建 env 之前
-    /// （配图渲染必须早于 ChatStore，否则同步读钥匙串会弹框阻塞主线程）
+    /// （配图渲染必须早于 ChatStore，否则同步读钥匙串会弹框阻塞主线程）。
+    /// 产出 /tmp/pronotch-switcher.png（深色，README 配图）与 -light、-light-editor（浅色 + 新增话术弹层）。
+    /// 挂进真窗口再拍：弹层里若有 preferredColorScheme 改到宿主窗口，离屏拍不出来
     func renderSwitcherSnapshot(clipboard: ClipboardStore, snippets: SnippetStore) {
-        let root = ZStack {
-            Color(white: 0.08)
-            ClipboardSwitcherView(store: clipboard, snippets: snippets, controller: .shared)
-                .environmentObject(clipboard)
+        let controller = ClipboardSwitcherController.shared
+        let shots: [(String, NSAppearance.Name, Bool)] = [("", .darkAqua, false), ("-light", .aqua, false),
+                                                        ("-light-editor", .aqua, true)]
+        for (suffix, appearance, editor) in shots {
+            controller.editorVisible = editor
+            let root = ZStack {
+                Color(white: appearance == .aqua ? 0.8 : 0.08)
+                ClipboardSwitcherView(store: clipboard, snippets: snippets, controller: controller)
+                    .environmentObject(clipboard)
+            }
+            .frame(width: 960, height: 400)
+            debugSnapshotInWindow(root, size: NSSize(width: 960, height: 400), appearance: appearance,
+                                  to: "/tmp/pronotch-switcher\(suffix).png")
         }
-        .frame(width: 960, height: 400)
-        let hosting = NSHostingView(rootView: root)
-        hosting.appearance = NSAppearance(named: .darkAqua)
-        hosting.frame = NSRect(x: 0, y: 0, width: 960, height: 400)
-        hosting.layoutSubtreeIfNeeded()
-        guard let rep = hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds) else { return }
-        hosting.cacheDisplay(in: hosting.bounds, to: rep)
-        if let data = rep.representation(using: .png, properties: [:]) {
-            try? data.write(to: URL(fileURLWithPath: "/tmp/pronotch-switcher.png"))
-            AppLog.debugTools.debug("剪贴板切换器快照已保存")
+        controller.editorVisible = false
+        // 话术态 + 空话术（临时文件里的空话术库，不碰真实话术）：核对顶行切换器的位置
+        let emptySnippets = SnippetStore(fileURL: FileManager.default.temporaryDirectory
+            .appendingPathComponent("pronotch-snapshot-snippets-\(UUID().uuidString).json"))
+        controller.mode = .snippet
+        debugSnapshotInWindow(
+            ZStack {
+                Color(white: 0.08)
+                ClipboardSwitcherView(store: clipboard, snippets: emptySnippets, controller: controller)
+                    .environmentObject(clipboard)
+            }.frame(width: 960, height: 400),
+            size: NSSize(width: 960, height: 400), appearance: .darkAqua,
+            to: "/tmp/pronotch-switcher-snippet-empty.png")
+        controller.mode = .history
+        // 切换动画逐帧：同一个真窗口里切到话术态，按时间点各拍一张，看选中胶囊是不是滑过去的
+        let size = NSSize(width: 960, height: 400)
+        let hosting = NSHostingView(rootView: ClipboardSwitcherView(store: clipboard, snippets: snippets, controller: controller)
+            .environmentObject(clipboard).frame(width: 960, height: 400))
+        hosting.frame = NSRect(origin: .zero, size: size)
+        let win = NSWindow(contentRect: NSRect(origin: NSPoint(x: 100, y: 100), size: size),
+                           styleMask: .borderless, backing: .buffered, defer: false)
+        win.isReleasedWhenClosed = false
+        win.appearance = NSAppearance(named: .darkAqua)
+        win.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopWindow)) - 1)
+        win.contentView = hosting
+        win.orderFront(nil)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.5))
+        controller.mode = .snippet
+        var last = 0.0
+        for t in [0.04, 0.08, 0.12, 0.6] {
+            RunLoop.main.run(until: Date().addingTimeInterval(t - last)); last = t
+            if let rep = hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds) {
+                hosting.cacheDisplay(in: hosting.bounds, to: rep)
+                try? rep.representation(using: .png, properties: [:])?
+                    .write(to: URL(fileURLWithPath: "/tmp/pronotch-switcher-slide-\(Int(t * 1000)).png"))
+            }
         }
+        win.orderOut(nil)
+        controller.mode = .history
+        AppLog.debugTools.debug("剪贴板切换器快照已保存")
     }
 
-    /// 调试用：离屏渲染超级截图工具栏到 PNG（生成 README 配图）
-    @objc func debugSnapshotToolbar() {
-        let bar = ScreenshotToolbar(
-            ratioActive: false,
-            boxActive: false, hlActive: false, textActive: false, penActive: false, arrowActive: false, mosaicActive: false,
-            noteActive: false, flowActive: false, wmActive: false,
-            translateTitle: "翻译", translateActive: false,
-            onRatio: {},
-            onBox: {}, onHighlightTool: {}, onTextTool: {}, onPen: {}, onArrow: {}, onMosaic: {}, onNote: {}, onFlow: {}, onWatermark: {}, onUndo: {},
-            onOCR: {}, onLongShot: {}, onPin: {}, onAskAI: {}, onTranslate: {}, onSave: {}, onCopy: {}, onCancel: {},
-            onDragToolbar: { _, _ in })
-        let probe = NSHostingView(rootView: bar)
-        let s = probe.fittingSize
-        let root = ZStack { Color(white: 0.08); bar }
-            .frame(width: s.width + 48, height: s.height + 40)
-        let hosting = NSHostingView(rootView: root)
-        hosting.appearance = NSAppearance(named: .darkAqua)
-        hosting.frame = NSRect(x: 0, y: 0, width: s.width + 48, height: s.height + 40)
+    /// 把视图挂进一个压在桌面之下的真窗口（用户看不见）再拍，外观由窗口给
+    func debugSnapshotInWindow<V: View>(_ view: V, size: NSSize, appearance: NSAppearance.Name, to path: String) {
+        let hosting = NSHostingView(rootView: view)
+        hosting.frame = NSRect(origin: .zero, size: size)
+        let win = NSWindow(contentRect: NSRect(origin: NSPoint(x: 100, y: 100), size: size),
+                           styleMask: .borderless, backing: .buffered, defer: false)
+        win.isReleasedWhenClosed = false
+        win.appearance = NSAppearance(named: appearance)
+        win.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopWindow)) - 1)
+        win.contentView = hosting
+        win.orderFront(nil)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.6))
         hosting.layoutSubtreeIfNeeded()
-        guard let rep = hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds) else { return }
-        hosting.cacheDisplay(in: hosting.bounds, to: rep)
-        if let data = rep.representation(using: .png, properties: [:]) {
-            try? data.write(to: URL(fileURLWithPath: "/tmp/pronotch-toolbar.png"))
-            AppLog.debugTools.debug("超级截图工具栏快照已保存")
+        if let rep = hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds) {
+            hosting.cacheDisplay(in: hosting.bounds, to: rep)
+            try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
         }
+        win.orderOut(nil)
+    }
+
+    /// 闪问独立窗口深浅两色（`-snapshotPanel -snapshotChatWindow`）：演示对话放在内存里的 ChatStore，
+    /// 不读钥匙串、不落盘、不碰真实聊天记录。产出 /tmp/pronotch-chatwin-dark.png / -light.png
+    func snapshotChatWindow() {
+        final class DemoKeychain: KeychainAccessing, @unchecked Sendable {
+            func read(_ account: String, service: String) -> Result<String?, KeychainError> { .success("demo") }
+            func save(_ value: String, account: String, service: String) -> Result<Void, KeychainError> { .success(()) }
+            func delete(_ account: String, service: String) -> Result<Void, KeychainError> { .success(()) }
+        }
+        let defaults = UserDefaults(suiteName: "pronotch.snapshot.\(UUID().uuidString)")!
+        defaults.set("https://api.deepseek.com", forKey: PrefKey.chatBaseURL)
+        defaults.set("deepseek-v4-flash", forKey: PrefKey.chatModel)
+        defaults.set("demo", forKey: "chatAPIKey")
+        let demo = ChatStore(env: ChatEnvironment(
+            defaults: defaults,
+            keychain: DemoKeychain(), keychainService: "pronotch.snapshot",
+            transport: URLSessionTransport(),
+            conversationsURL: FileManager.default.temporaryDirectory
+                .appendingPathComponent("pronotch-snapshot-\(UUID().uuidString).json"),
+            plaintextDomain: nil))
+        var conversation = ChatConversation(title: "刘海里放天气")
+        conversation.messages = [
+            ChatMessage(role: .user, content: "刘海里怎么放天气？"),
+            ChatMessage(role: .assistant, content: """
+            在 **设置 → 组件** 里打开「天气卡」，展开刘海切到组件页就能看到。
+
+            - 天气预警可以按类型单独开关
+            - 定位没授权时会提示去系统设置打开
+
+            也可以用快捷键 `⌥ Space` 直接呼出闪问。
+            """),
+        ]
+        demo.conversations = [conversation]
+        demo.selectConversation(conversation.id)
+        let size = NSSize(width: 860, height: 560)
+        for (name, appearance) in [("dark", NSAppearance.Name.darkAqua), ("light", .aqua)] {
+            let root = ChatWindowChrome()
+                .environmentObject(demo)
+                .injecting(env)
+                .environmentObject(NotchViewModel(notchRect: .zero))
+                .frame(width: size.width, height: size.height)
+            debugSnapshotInWindow(root, size: size, appearance: appearance, to: "/tmp/pronotch-chatwin-\(name).png")
+        }
+        AppLog.debugTools.debug("闪问窗口快照已保存")
+    }
+
+    /// 调试用：离屏渲染超级截图工具栏到 PNG（README 配图 + 深浅两色核对）。
+    /// 工具栏按实际用法放进与内容等大的 NSHostingView、再贴到灰底上，投影会不会被裁一眼可见。
+    /// 产出 /tmp/pronotch-toolbar.png（当前系统外观）与 -dark / -light 两张
+    @objc func debugSnapshotToolbar() {
+        func bar() -> ScreenshotToolbar {
+            ScreenshotToolbar(
+                ratioActive: false,
+                boxActive: false, hlActive: false, textActive: false, penActive: false, arrowActive: false, mosaicActive: false,
+                noteActive: false, flowActive: false, wmActive: false,
+                translateTitle: "翻译", translateActive: false,
+                onRatio: {},
+                onBox: {}, onHighlightTool: {}, onTextTool: {}, onPen: {}, onArrow: {}, onMosaic: {}, onNote: {}, onFlow: {}, onWatermark: {}, onUndo: {},
+                onOCR: {}, onLongShot: {}, onPin: {}, onAskAI: {}, onTranslate: {}, onSave: {}, onCopy: {}, onCancel: {},
+                onDragToolbar: { _, _ in })
+        }
+        func render(_ name: String, _ appearance: NSAppearance.Name?, bg: CGFloat) {
+            let saved = NSApp.appearance
+            if let appearance { NSApp.appearance = NSAppearance(named: appearance) }
+            defer { NSApp.appearance = saved }
+            let host = NSHostingView(rootView: bar())
+            if let appearance { host.appearance = NSAppearance(named: appearance) }
+            let s = host.fittingSize
+            let canvas = NSView(frame: NSRect(x: 0, y: 0, width: s.width + 48, height: s.height + 40))
+            canvas.wantsLayer = true
+            canvas.layer?.backgroundColor = NSColor(white: bg, alpha: 1).cgColor
+            host.frame = NSRect(x: 24, y: 20, width: s.width, height: s.height)
+            canvas.addSubview(host)
+            canvas.layoutSubtreeIfNeeded()
+            guard let rep = canvas.bitmapImageRepForCachingDisplay(in: canvas.bounds) else { return }
+            canvas.cacheDisplay(in: canvas.bounds, to: rep)
+            if let data = rep.representation(using: .png, properties: [:]) {
+                try? data.write(to: URL(fileURLWithPath: "/tmp/pronotch-toolbar\(name).png"))
+            }
+        }
+        render("", nil, bg: 0.08)
+        render("-dark", .darkAqua, bg: 0.45)
+        render("-light", .aqua, bg: 0.92)
+        AppLog.debugTools.debug("超级截图工具栏快照已保存")
     }
 
     // MARK: - 菜单栏额度栏宽度候选
@@ -312,6 +430,7 @@ extension AppDelegate {
             let win = NSWindow(contentRect: NSRect(origin: NSPoint(x: 100, y: 100), size: size),
                                styleMask: .borderless, backing: .buffered, defer: false)
             win.isReleasedWhenClosed = false
+            win.appearance = NSAppearance(named: .darkAqua)   // 与刘海面板一致锁深色
             win.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopWindow)) - 1)
             win.contentView = hosting
             win.orderFront(nil)

@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 /// 设置窗配色：纯中性灰黑，R = G = B，不带任何色相（大梁老师 2026-09-22 定）。
@@ -6,23 +7,31 @@ import SwiftUI
 /// 灰阶只要带一点色相，在他屏幕上就看得出来，所以干脆不带；明度沿用暖灰那版的层级。
 /// 强调色（开关、滑块、弹层主按钮、录快捷键）跟随系统强调色，不自定义；
 /// 自定义彩色只留错误/破坏性与连接正常两种。Agent 品牌点与颜色行是内容色，不算界面色。
+///
+/// 设置窗锁深色；各色另备一份浅色值，给借用这套组件、外观跟随系统的地方
+///（剪贴板切换器里的「新增话术」弹层，2026-12-13）
 enum SettingsTheme {
+    private static func dyn(_ dark: String, _ light: String) -> Color {
+        let d = NSColor(Color(hex: dark)), l = NSColor(Color(hex: light))
+        return Color(nsColor: NSColor(name: nil) { $0.isDark ? d : l })
+    }
+
     /// 输入框、内嵌块的底
-    static let bg = Color(hex: "#262626")
+    static let bg = dyn("#262626", "#E8E8E8")
     /// 窗框：侧栏和卡片都直接落在上面（Arc / Dia 式：侧栏融进窗框，卡片浮在窗框上）
-    static let frame = Color(hex: "#181818")
+    static let frame = dyn("#181818", "#FFFFFF")
     /// 浮在窗框上的卡片
-    static let surface = Color(hex: "#2A2A2A")
+    static let surface = dyn("#2A2A2A", "#F2F2F2")
     /// 弹层
-    static let card = Color(hex: "#303030")
+    static let card = dyn("#303030", "#FFFFFF")
     /// 最深一档
     static let notchStrip = Color(hex: "#141414")
     /// 正文与操作文字
-    static let text = Color(hex: "#FAFAFA")
+    static let text = dyn("#FAFAFA", "#1F1F1F")
     /// 次级文字
-    static let textSecondary = Color(hex: "#C0C0C0")
+    static let textSecondary = dyn("#C0C0C0", "#555555")
     /// 说明文字、未点亮项
-    static let textMuted = Color(hex: "#9A9A9A")
+    static let textMuted = dyn("#9A9A9A", "#8C8C8C")
     /// 强调：系统设置 → 外观 → 强调色，用户换了这里跟着换
     static let accent = Color(nsColor: .controlAccentColor)
     /// 错误 / 破坏性
@@ -31,19 +40,19 @@ enum SettingsTheme {
     static let success = Color(hex: "#65BB30")
 
     /// 侧栏当前项
-    static let sidebarSelected = Color.white.opacity(0.10)
+    static let sidebarSelected = DS.fg.opacity(0.10)
     /// 侧栏悬停预览：比选中淡一半
-    static let sidebarHover = Color.white.opacity(0.05)
+    static let sidebarHover = DS.fg.opacity(0.05)
     /// 选片 / 分段控件点亮
-    static let fillOn = Color.white.opacity(0.18)
+    static let fillOn = DS.fg.opacity(0.18)
     /// 磁贴点亮（磁贴直接落在窗口底上，比卡片里的选片再亮一点才看得出）
-    static let tileOn = Color.white.opacity(0.14)
+    static let tileOn = DS.fg.opacity(0.14)
     /// 未点亮
-    static let fillOff = Color.white.opacity(0.04)
+    static let fillOff = DS.fg.opacity(0.04)
     /// 分段控件底、输入框底
-    static let segmentBg = Color.white.opacity(0.06)
+    static let segmentBg = DS.fg.opacity(0.06)
     /// 开关关闭态轨道
-    static let switchOff = Color.white.opacity(0.2)
+    static let switchOff = DS.fg.opacity(0.2)
 }
 
 /// 设置窗字号只有四级（大梁老师 2026-12-12 要求统一层级）。图标的字号不算在内，按图形大小单配

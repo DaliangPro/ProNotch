@@ -108,6 +108,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         if CommandLine.arguments.contains("-snapshotPanel") {
             env.weather.loadDemoWeather()   // 渲染实例不定位不联网，也不弹授权框
             env.launcher.refreshIfNeeded()
+            if CommandLine.arguments.contains("-snapshotChatWindow") {
+                snapshotChatWindow()
+                NSApp.terminate(nil)
+                return
+            }
             debugSnapshotPanel()
             return   // 渲染实例不装菜单/状态栏/热键/监控，渲完 terminate
         }

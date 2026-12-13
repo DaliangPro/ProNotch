@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 /// 闪问独立窗口的配色（任务书 §5.1 的 Design Token）。
@@ -5,24 +6,18 @@ import SwiftUI
 /// 收成一处的理由：之前窗口底、输入块、气泡、下拉、来源面板各写各的字面量，
 /// 改一档底色就要满文件找，还容易漏——实际就漏过（底色改黑之后来源面板比底还深）。
 ///
-/// 整套只有一个自由变量：`background`。其余各层都从它往上推一档一档提亮，
-/// 所以换底色时层级关系自动成立，不会出现「某一块比背景还暗」
+/// 跟随系统深浅色（大梁老师 2026-12-13 定方案 A）：
+/// 深色以 0.118 灰为底（2026-07-31：纯黑太硬，要灰一点），各层往上一档一档提亮；
+/// 浅色以白为底，各层往下一档一档压暗，层级关系与深色一一对应
 enum ChatWindowPalette {
+    /// 窗口主背景
+    static let background = gray(dark: 0.118, light: 1)
+    /// 输入区、下拉菜单、历史侧栏：比底高一档
+    static let surface1 = gray(dark: 0.173, light: 0.955)
+    /// 用户气泡、悬停表面：再高一档
+    static let surface2 = gray(dark: 0.203, light: 0.935)
 
-    /// 窗口主背景。大梁老师 2026-07-31：纯黑太硬，要灰一点。
-    /// 可写＝离屏渲染要拿几档灰出图给他挑；生产运行期不改
-    static var background = Color(white: 0.118)
-
-    /// 背景的灰度值，供下面各层推导
-    private static var base: Double = 0.118
-
-    static func setBackground(white: Double) {
-        base = white
-        background = Color(white: white)
+    private static func gray(dark: CGFloat, light: CGFloat) -> Color {
+        Color(nsColor: NSColor(name: nil) { NSColor(white: $0.isDark ? dark : light, alpha: 1) })
     }
-
-    /// 输入区、下拉菜单：比底亮一档
-    static var surface1: Color { Color(white: base + 0.055) }
-    /// 用户气泡、悬停表面：再亮一档
-    static var surface2: Color { Color(white: base + 0.085) }
 }

@@ -33,7 +33,7 @@ struct SectionLabel: View {
 
 /// 设置窗动效：开关、选片、磁贴改动引出的行增减，都用同一条弹簧，让卡片高度滑着变而不是瞬跳
 enum SettingsMotion {
-    static let slide = Animation.spring(response: 0.3, dampingFraction: 0.86)
+    static let slide = DS.slide
 }
 
 enum SettingsRowMetrics {
@@ -88,7 +88,9 @@ struct SettingsCard<Content: View>: View {
     var body: some View {
         VStack(spacing: 0) { content }
             .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(SettingsTheme.surface)
-                .shadow(color: .black.opacity(0.35), radius: 6, y: 3))
+                // 浅色底上同样的投影太重（剪贴板切换器里的话术弹层会用到浅色）
+                .shadow(color: DS.adaptive(dark: NSColor.black.withAlphaComponent(0.35),
+                                           light: NSColor.black.withAlphaComponent(0.08)), radius: 6, y: 3))
     }
 }
 
@@ -200,7 +202,7 @@ struct SegmentedPicker<T: Hashable>: View {
         }
         .padding(2)
         .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(SettingsTheme.segmentBg))
-        .animation(.spring(response: 0.3, dampingFraction: 0.85), value: selection)
+        .animation(DS.slide, value: selection)
     }
 }
 
@@ -279,7 +281,7 @@ struct TextButton: View {
                 .foregroundColor(disabled ? SettingsTheme.textMuted
                                  : (destructive ? SettingsTheme.danger : SettingsTheme.text))
                 .padding(.horizontal, 12).padding(.vertical, 4)
-                .background(Capsule().fill(Color.white.opacity(hovering && !disabled ? 0.16 : 0.1)))
+                .background(Capsule().fill(DS.fg.opacity(hovering && !disabled ? 0.16 : 0.1)))
                 .contentShape(Capsule())
         }
         .buttonStyle(.plain)
@@ -300,7 +302,7 @@ struct IconButton: View {
             Image(systemName: icon).font(.system(size: 11, weight: .medium))
                 .foregroundColor(SettingsTheme.text)
                 .frame(width: SettingsRowMetrics.labelHeight, height: SettingsRowMetrics.labelHeight)
-                .background(Circle().fill(Color.white.opacity(hovering ? 0.16 : 0.1)))
+                .background(Circle().fill(DS.fg.opacity(hovering ? 0.16 : 0.1)))
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
@@ -427,7 +429,8 @@ struct SettingsSheet<Content: View>: View {
         }
         .padding(22).frame(width: 460)
         .background(SettingsTheme.frame)
-        .preferredColorScheme(.dark)
+        // 不锁深浅色：设置窗里随窗口（锁深色），剪贴板切换器里随系统。
+        // preferredColorScheme 会一路改到宿主窗口，锁死会把整个切换器染成深色
     }
 }
 

@@ -89,7 +89,7 @@ enum ChatComposer {
                     .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
                 if compact {
                     Text("已附截图").font(DS.secondary)
-                        .foregroundColor(.white.opacity(0.5))
+                        .foregroundColor(DS.fg.opacity(0.5))
                 } else {
                     VStack(alignment: .leading, spacing: 1) {
                         Text("已附截图").font(DS.secondary)
@@ -118,7 +118,7 @@ enum ChatComposer {
                 if compact {
                     Image(systemName: "xmark.circle.fill")
                         .font(.system(size: 11))
-                        .foregroundColor(.white.opacity(0.45))
+                        .foregroundColor(DS.fg.opacity(0.45))
                 } else {
                     Image(systemName: "xmark").font(.system(size: 9, weight: .bold))
                         .foregroundStyle(.secondary)

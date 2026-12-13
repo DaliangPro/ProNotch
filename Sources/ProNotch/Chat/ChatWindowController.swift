@@ -243,7 +243,7 @@ final class ChatWindowController: NSObject, ObservableObject, NSWindowDelegate {
         .environmentObject(notchViewModel ?? NotchViewModel(notchRect: .zero))
 
         let hosting = NSHostingView(rootView: root)
-        hosting.appearance = NSAppearance(named: .darkAqua)
+        // 外观跟随系统：浅色系统下是白底浅色窗口（2026-12-13）
         // 关掉 NSHostingView 对窗口尺寸的接管。
         //
         // 它默认按内容的理想尺寸去撑窗口——实测把 860×560 撑成了 1088×735，
@@ -531,12 +531,12 @@ struct ChatWindowChrome: View {
             Image(systemName: icon)
                 .font(.system(size: 13))       // 常规字重，与系统工具栏图标一致
                 .foregroundStyle(active ? AnyShapeStyle(Color(nsColor: .controlAccentColor))
-                                        : (hovering ? AnyShapeStyle(Color.white.opacity(0.92))
+                                        : (hovering ? AnyShapeStyle(DS.fg.opacity(0.92))
                                                     : AnyShapeStyle(MarkdownTypography.textSecondary)))
                 .frame(width: 30, height: 30)
                 .background(Circle().fill(active
                                           ? Color(nsColor: .controlAccentColor).opacity(0.12)
-                                          : Color.white.opacity(hovering ? 0.07 : 0)))
+                                          : DS.fg.opacity(hovering ? 0.07 : 0)))
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
@@ -565,7 +565,7 @@ private struct HistoryRow: View {
         HStack(spacing: 6) {
             Text(title)
                 .font(.system(size: 13))
-                .foregroundStyle(current ? .white : .white.opacity(0.72))
+                .foregroundStyle(current ? DS.fg : DS.fg.opacity(0.72))
                 .lineLimit(1)
             Spacer(minLength: 4)
             // 常驻会让每一行都挂个叉、整列显得吵；悬停才出，位置固定不挤标题
@@ -573,7 +573,7 @@ private struct HistoryRow: View {
                 Button(action: delete) {
                     Image(systemName: "xmark.circle.fill")
                         .font(.system(size: 11))
-                        .foregroundStyle(.white.opacity(0.45))
+                        .foregroundStyle(DS.fg.opacity(0.45))
                         .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
@@ -585,7 +585,7 @@ private struct HistoryRow: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: 8, style: .continuous)
             .fill(current ? ChatWindowPalette.surface2
-                          : (hovering ? Color.white.opacity(0.05) : .clear)))
+                          : (hovering ? DS.fg.opacity(0.05) : .clear)))
         .contentShape(Rectangle())
         .onTapGesture(perform: select)
         .onHover { hovering = $0 }

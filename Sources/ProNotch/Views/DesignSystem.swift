@@ -39,22 +39,43 @@ enum DS {
         }
     }
 
-    // MARK: 文字灰度（深色画布上的白）
-    static let ink1 = Color.white.opacity(0.92)
-    static let ink2 = Color.white.opacity(0.6)
-    static let ink3 = Color.white.opacity(0.4)
-    static let ink4 = Color.white.opacity(0.25)
+    // MARK: 深浅两色的基色
+    /// 前景基色：深色外观为白、浅色为黑。文字灰度、卡片底都是它叠不透明度。
+    /// 刘海面板锁深色（NotchPanel），恒为白；闪问窗口、剪贴板切换器跟随系统（大梁老师 2026-12-13 定方案 A：白底 + 浅灰卡）
+    static let fgNS = NSColor(name: "ProNotchForeground") { $0.isDark ? .white : .black }
+    static let fg = Color(nsColor: fgNS)
+    /// 底色：深色为黑、浅色为白（剪贴板切换器面板）
+    static let base = Color(nsColor: NSColor(name: "ProNotchBase") { $0.isDark ? .black : .white })
+    /// 深浅两色各给一个值（基色叠不透明度对应不上时用）
+    static func adaptive(dark: NSColor, light: NSColor) -> Color {
+        Color(nsColor: NSColor(name: nil) { $0.isDark ? dark : light })
+    }
+
+    // MARK: 文字灰度
+    static let ink1 = fg.opacity(0.92)
+    static let ink2 = fg.opacity(0.6)
+    static let ink3 = fg.opacity(0.4)
+    static let ink4 = fg.opacity(0.25)
 
     // MARK: 表面
     /// 卡片底
-    static let card = Color.white.opacity(0.06)
+    static let card = fg.opacity(0.06)
     /// 悬停 / 选中底
-    static let raised = Color.white.opacity(0.1)
+    static let raised = fg.opacity(0.1)
 
     // MARK: 圆角
     static let radiusCard: CGFloat = 16
     static let radiusInner: CGFloat = 8
 
+    // MARK: 动效
+    /// 选中态在选项之间滑动（页签胶囊、分段切换、切页）：全站同一条弹簧，手感一致
+    static let slide = Animation.spring(response: 0.32, dampingFraction: 0.85)
+
     // MARK: 强调色
     static var accent: Color { Color(nsColor: .controlAccentColor) }
+}
+
+extension NSAppearance {
+    /// 是否深色外观（含高对比深色）
+    var isDark: Bool { bestMatch(from: [.aqua, .darkAqua]) == .darkAqua }
 }

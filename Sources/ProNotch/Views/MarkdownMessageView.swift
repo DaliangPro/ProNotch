@@ -335,8 +335,8 @@ enum MarkdownLite {
     static func inline(_ text: String, size: CGFloat,
                        weight: Font.Weight = .regular,
                        emphasisWeight: Font.Weight = .semibold,
-                       base: Color = .white.opacity(0.82),
-                       emphasis: Color = .white) -> AttributedString {
+                       base: Color = DS.fg.opacity(0.82),
+                       emphasis: Color = DS.fg) -> AttributedString {
         // AttributedString(markdown:) 一次就要几毫秒，一条消息七八个块、
         // 刘海切一次页十几条消息全重来——缓存键带上全部样式参数，
         // 同一段文字在刘海（12pt）与窗口（16pt）是两个键，互不串味
@@ -391,8 +391,8 @@ enum MarkdownLite {
     static func inlineNS(_ text: String, size: CGFloat,
                          weight: Font.Weight = .regular,
                          emphasisWeight: Font.Weight = .semibold,
-                         base: Color = .white.opacity(0.82),
-                         emphasis: Color = .white,
+                         base: Color = DS.fg.opacity(0.82),
+                         emphasis: Color = DS.fg,
                          lineSpacing: CGFloat = 0,
                          strikethrough: Bool = false) -> NSAttributedString {
         let key = "\(size)|\(weight)|\(emphasisWeight)|\(String(describing: base))|\(String(describing: emphasis))|\(lineSpacing)|\(strikethrough)|\(text)" as NSString
@@ -438,7 +438,7 @@ enum MarkdownLite {
             ]
             if strikethrough {
                 attrs[.strikethroughStyle] = NSUnderlineStyle.single.rawValue
-                attrs[.strikethroughColor] = NSColor.white.withAlphaComponent(0.35)
+                attrs[.strikethroughColor] = DS.fgNS.withAlphaComponent(0.35)
             }
             // 链接交给 NSTextView 自己处理点击（只读+可选中时它原生就能点开）
             if let url = run.link {
@@ -559,11 +559,11 @@ struct MarkdownTypography {
     var tableHeaderWeight: Font.Weight { compact ? .semibold : .medium }
 
     /// 正文颜色。任务书 §5.1 的 `--qc-text-primary` 是 0.92
-    var bodyColor: Color { .white.opacity(compact ? 0.9 : 0.92) }
+    var bodyColor: Color { DS.fg.opacity(compact ? 0.9 : 0.92) }
     /// 元信息 / 次要按钮（`--qc-text-secondary`）
-    static let textSecondary = Color.white.opacity(0.64)
+    static let textSecondary = DS.fg.opacity(0.64)
     /// Placeholder / 禁用（`--qc-text-tertiary`）
-    static let textTertiary = Color.white.opacity(0.42)
+    static let textTertiary = DS.fg.opacity(0.42)
 }
 
 struct MarkdownMessageView: View {
@@ -615,7 +615,7 @@ struct MarkdownMessageView: View {
             prose(SelectableText(MarkdownLite.inlineNS(text, size: type.heading(level),
                                                       weight: type.headingWeight(level),
                                                       emphasisWeight: type.headingWeight(level),
-                                                      base: .white, emphasis: .white))
+                                                      base: DS.fg, emphasis: DS.fg))
                 .modifier(FillWidth())
                 // 上疏下密：标题与它统辖的正文成一组
                 .padding(.top, type.headingTop)
@@ -633,12 +633,12 @@ struct MarkdownMessageView: View {
             // 钉住「高度=文字理想高」，弹性归零
             prose(HStack(spacing: 8) {
                 Rectangle()
-                    .fill(Color.white.opacity(0.25))
+                    .fill(DS.fg.opacity(0.25))
                     .frame(width: 2)
                 SelectableText(MarkdownLite.inlineNS(text, size: fontSize,
                                                      weight: type.secondaryWeight,
-                                                     base: .white.opacity(0.55),
-                                                     emphasis: .white.opacity(0.85),
+                                                     base: DS.fg.opacity(0.55),
+                                                     emphasis: DS.fg.opacity(0.85),
                                                      lineSpacing: type.lineSpacing))
                     .modifier(FillWidth())
             }
@@ -653,12 +653,12 @@ struct MarkdownMessageView: View {
                     HStack(alignment: .top, spacing: 7) {
                         Image(systemName: item.done ? "checkmark.square.fill" : "square")
                             .font(.system(size: fontSize - 1))
-                            .foregroundColor(.white.opacity(item.done ? 0.75 : 0.4))
+                            .foregroundColor(DS.fg.opacity(item.done ? 0.75 : 0.4))
                         SelectableText(MarkdownLite.inlineNS(
                             item.text, size: fontSize,
                             weight: type.secondaryWeight,
                             emphasisWeight: type.emphasisWeight,
-                            base: .white.opacity(item.done ? 0.45 : 0.82),
+                            base: DS.fg.opacity(item.done ? 0.45 : 0.82),
                             lineSpacing: type.lineSpacing,
                             strikethrough: item.done))
                             .modifier(FillWidth())
@@ -674,7 +674,7 @@ struct MarkdownMessageView: View {
         let attributed = isHeader
             ? MarkdownLite.inline(text, size: size, weight: type.tableHeaderWeight,
                                   emphasisWeight: type.tableHeaderWeight,
-                                  base: .white, emphasis: .white)
+                                  base: DS.fg, emphasis: DS.fg)
             : MarkdownLite.inline(text, size: size, weight: type.bodyWeight,
                                   emphasisWeight: type.emphasisWeight,
                                   base: type.bodyColor)
@@ -710,19 +710,19 @@ struct MarkdownMessageView: View {
                         tableCell(cell(header, i), align: align(i), isHeader: true)
                     }
                 }
-                .background(Color.white.opacity(0.07))
+                .background(DS.fg.opacity(0.07))
                 ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
                     GridRow {
                         ForEach(0..<columns, id: \.self) { i in
                             tableCell(cell(row, i), align: align(i), isHeader: false)
                         }
                     }
-                    .background(Color.white.opacity(index % 2 == 1 ? 0.03 : 0))
+                    .background(DS.fg.opacity(index % 2 == 1 ? 0.03 : 0))
                 }
             }
         }
         .background(RoundedRectangle(cornerRadius: 8, style: .continuous)
-            .fill(Color.white.opacity(0.05)))
+            .fill(DS.fg.opacity(0.05)))
         .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 
@@ -734,7 +734,7 @@ struct MarkdownMessageView: View {
                     // 项目符号压到 0.35：它是路标不是内容，跟正文一样亮会抢注意力
                     Text(marker(index))
                         .font(.system(size: fontSize, weight: type.secondaryWeight))
-                        .foregroundColor(.white.opacity(0.35))
+                        .foregroundColor(DS.fg.opacity(0.35))
                     SelectableText(MarkdownLite.inlineNS(item, size: fontSize,
                                                         weight: type.bodyWeight,
                                                         emphasisWeight: type.emphasisWeight,
@@ -763,13 +763,14 @@ private struct CodeBlockView: View {
     var body: some View {
         Text(code)
             .font(.system(size: fontSize - 1, design: .monospaced))
-            .foregroundColor(.white.opacity(0.88))
+            .foregroundColor(DS.fg.opacity(0.88))
             // 滚动容器测量时可能压缩 Text 高度导致截断，固定纵向自适应
             .fixedSize(horizontal: false, vertical: true)
             .padding(8)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .fill(Color.black.opacity(0.4)))
+                .fill(DS.adaptive(dark: NSColor.black.withAlphaComponent(0.4),
+                                  light: NSColor.black.withAlphaComponent(0.04))))
             .overlay(alignment: .topTrailing) {
                 Button {
                     NSPasteboard.general.clearContents()
@@ -779,9 +780,9 @@ private struct CodeBlockView: View {
                 } label: {
                     Image(systemName: copied ? "checkmark" : "doc.on.doc")
                         .font(.system(size: 10, weight: .medium))
-                        .foregroundColor(.white.opacity(0.7))
+                        .foregroundColor(DS.fg.opacity(0.7))
                         .frame(width: 22, height: 22)
-                        .background(Circle().fill(Color.white.opacity(0.1)))
+                        .background(Circle().fill(DS.fg.opacity(0.1)))
                         .contentShape(Circle())
                 }
                 .buttonStyle(.plain)

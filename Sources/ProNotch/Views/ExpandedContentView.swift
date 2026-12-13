@@ -122,7 +122,7 @@ struct ExpandedContentView: View {
             var t = Transaction()
             t.disablesAnimations = true
             withTransaction(t) { pageDX[new] = dx }
-            withAnimation(.spring(response: 0.32, dampingFraction: 0.85)) {
+            withAnimation(DS.slide) {
                 displayedTab = new
                 pageDX[old] = -dx
             }
@@ -179,7 +179,7 @@ struct ModelSwitcher: View {
     private static let chipHeight: CGFloat = 28
     private static let panelWidth: CGFloat = 240
     /// 面板底色：比输入框亮一档的不透明灰（半透明会让背后的文字透上来压住菜单）
-    static let panelFill = Color(white: 0.2)
+    static let panelFill = DS.adaptive(dark: NSColor(white: 0.2, alpha: 1), light: .white)
 
     /// 胶囊上的字：模型名，思考开着时带上档位（「V4 Pro · 中」），不点开也知道现在怎么答
     private var chipTitle: String {
@@ -203,10 +203,10 @@ struct ModelSwitcher: View {
                     .rotationEffect(.degrees(showList ? 180 : 0))
             }
             // 静态次级色，悬停或展开才提亮
-            .foregroundColor(.white.opacity(hovering || showList ? 0.92 : 0.6))
+            .foregroundColor(DS.fg.opacity(hovering || showList ? 0.92 : 0.6))
             .padding(.horizontal, 8)
             .frame(height: Self.chipHeight)
-            .background(Capsule().fill(Color.white.opacity(showList ? 0.1 : (hovering ? 0.07 : 0))))
+            .background(Capsule().fill(DS.fg.opacity(showList ? 0.1 : (hovering ? 0.07 : 0))))
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
@@ -331,14 +331,14 @@ private struct ModelRow: View {
         Button(action: action) {
             Text(name)
                 .font(DS.body)
-                .foregroundColor(.white.opacity(selected ? 0.95 : 0.75))
+                .foregroundColor(DS.fg.opacity(selected ? 0.95 : 0.75))
                 .lineLimit(1)
                 .truncationMode(.middle)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 8)
                 .frame(height: Self.height)
                 .background(RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .fill(Color.white.opacity(selected ? 0.12 : (hovering ? 0.06 : 0))))
+                    .fill(DS.fg.opacity(selected ? 0.12 : (hovering ? 0.06 : 0))))
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -355,17 +355,17 @@ struct ThinkingLevelPicker: View {
         HStack(spacing: 0) {
             ForEach(ThinkingLevel.allCases, id: \.self) { l in
                 Button {
-                    withAnimation(.spring(response: 0.25, dampingFraction: 0.85)) { level = l }
+                    withAnimation(DS.slide) { level = l }
                 } label: {
                     Text(l.title)
                         .font(DS.secondary)
-                        .foregroundColor(.white.opacity(level == l ? 0.95 : 0.55))
+                        .foregroundColor(DS.fg.opacity(level == l ? 0.95 : 0.55))
                         .frame(maxWidth: .infinity)
                         .frame(height: 24)
                         .background {
                             if level == l {
                                 RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                    .fill(Color.white.opacity(0.16))
+                                    .fill(DS.fg.opacity(0.16))
                                     .matchedGeometryEffect(id: "level", in: ns)
                             }
                         }
@@ -375,7 +375,7 @@ struct ThinkingLevelPicker: View {
             }
         }
         .padding(2)
-        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.white.opacity(0.06)))
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(DS.fg.opacity(0.06)))
     }
 }
 
@@ -388,12 +388,12 @@ private struct ManageProvidersRow: View {
         Button(action: action) {
             Text("管理服务商…")
                 .font(DS.secondary)
-                .foregroundColor(.white.opacity(hovering ? 0.8 : 0.5))
+                .foregroundColor(DS.fg.opacity(hovering ? 0.8 : 0.5))
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 8)
                 .frame(height: 26)
                 .background(RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .fill(Color.white.opacity(hovering ? 0.06 : 0)))
+                    .fill(DS.fg.opacity(hovering ? 0.06 : 0)))
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -422,7 +422,7 @@ struct ConnectivityLight: View {
 
     private var color: Color {
         switch chatStore.connectivity {
-        case .unknown: return .white.opacity(0.25)
+        case .unknown: return DS.fg.opacity(0.25)
         case .checking: return .yellow
         case .ok: return .green
         case .failed: return .red
@@ -518,13 +518,13 @@ private struct StripToggle: View {
         Button(action: action) {
             Image(systemName: icon)
                 .font(.system(size: 14))
-                .foregroundColor(active ? DS.accent : .white.opacity(hovering ? 0.9 : 0.5))
+                .foregroundColor(active ? DS.accent : DS.fg.opacity(hovering ? 0.9 : 0.5))
                 // 与下方标签行同一套度量（大梁老师定：顶条三颗与四标签同宽同位同大）：
                 // 胶囊 42×31 + 热区 50×37 + 布局占位 36×25，配合左簇间距 14 列位对齐
                 .frame(width: 42, height: 31)
                 .background(Capsule().fill(
                     active ? DS.accent.opacity(0.18)
-                           : Color.white.opacity(hovering ? 0.12 : 0)))
+                           : DS.fg.opacity(hovering ? 0.12 : 0)))
                 .padding(.horizontal, 4)
                 .padding(.vertical, 3)
                 .contentShape(Rectangle())
@@ -565,10 +565,10 @@ private struct StripButton: View {
         Button(action: action) {
             Image(systemName: icon)
                 .font(.system(size: 14))
-                .foregroundColor(.white.opacity(hovering ? 0.9 : 0.5))
+                .foregroundColor(DS.fg.opacity(hovering ? 0.9 : 0.5))
                 // 度量与 StripToggle/TabButton 同款，见 StripToggle 注释
                 .frame(width: 42, height: 31)
-                .background(Capsule().fill(Color.white.opacity(hovering ? 0.12 : 0)))
+                .background(Capsule().fill(DS.fg.opacity(hovering ? 0.12 : 0)))
                 .padding(.horizontal, 4)
                 .padding(.vertical, 3)
                 .contentShape(Rectangle())
@@ -594,17 +594,17 @@ private struct TabButton: View {
             // 纯图标（大梁老师选定）：与两侧快捷按钮同款视觉语言，
             // 等宽胶囊整齐划一，中文名走悬停气泡
             iconView
-                .foregroundColor(isActive ? .white : .white.opacity(hovering ? 0.85 : 0.55))
+                .foregroundColor(isActive ? .white : DS.fg.opacity(hovering ? 0.85 : 0.55))
                 // 胶囊可见框 42×31（大梁老师预览拍板 A 方案）：图标字形不变，
                 // 只有悬停/选中的灰胶囊变大，胶囊间隙 14 → 8
                 .frame(width: 42, height: 31)
                 .background {
                     // 选中胶囊全组共用一个几何体（matchedGeometry）：切标签时滑过去
                     if isActive {
-                        Capsule().fill(Color.white.opacity(0.18))
+                        Capsule().fill(DS.fg.opacity(0.18))
                             .matchedGeometryEffect(id: "activeTabCapsule", in: ns)
                     } else if hovering {
-                        Capsule().fill(Color.white.opacity(0.08))
+                        Capsule().fill(DS.fg.opacity(0.08))
                     }
                 }
                 // 热区再外扩到 50×37：横向正好吃满剩余间隙的一半，
