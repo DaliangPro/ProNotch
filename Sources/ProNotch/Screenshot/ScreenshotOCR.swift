@@ -2,7 +2,10 @@ import AppKit
 import CoreGraphics
 import Vision
 
-/// 截图文字识别（Apple Vision，本地离线，中英日韩）。「提取文字」与「翻译」共用同一套请求配置。
+/// 截图文字识别（本地离线，中英日韩）。「提取文字」与「翻译」共用。
+///
+/// 主引擎是系统的实况文本（见 `LiveTextOCR`）；它用不了时才换下面这套 Vision 备用引擎。
+/// 以下都是备用引擎的来历。
 ///
 /// 由来（大梁老师，2026-09-20 起反复出现）：超级截图「总显示识别不到文字」。
 /// 日志指纹：每次识别都跟着 `E5RT Error: …create_precompiled_compute_operation… (Code: 13)`，
@@ -23,18 +26,26 @@ enum ScreenshotOCR {
         var box: CGRect
     }
 
-    /// 一次完整的进程内识别。默认按系统挑引擎（见 `recognize`）；测试注入以模拟进程内失败
+    /// 一次完整的识别。三级各有默认实现，测试注入以模拟失败
     typealias Engine = (CGImage) throws -> [Line]
-    /// 进程外识别。默认起子进程；测试注入
-    typealias Isolated = (CGImage) throws -> [Line]
 
     static let helperFlag = "--ocr-helper"
     /// 子进程超时：冷编译实测 17~35 秒，留足余量；卡死则杀掉，按「没识别到」处理
     static let helperTimeout: TimeInterval = 60
 
-    /// 识别结果（未排序）。进程内失败则换子进程重做；都失败返回空并记日志。会阻塞，别在主线程调
-    static func lines(in image: CGImage, engine: Engine = { try recognize($0) },
-                      isolated: Isolated = { try recognizeInHelper($0) }) -> [Line] {
+    /// 识别结果（未排序）。实况文本 → Vision 进程内 → Vision 子进程，前一级失败才用后一级；
+    /// 都失败返回空并记日志。会阻塞，别在主线程调
+    static func lines(in image: CGImage, primary: Engine = { try LiveTextOCR.recognize($0) },
+                      engine: Engine = { OCRModelHealth.shared.ensure(); return try recognize($0) },
+                      isolated: Engine = { try recognizeInHelper($0) }) -> [Line] {
+        let primaryStart = Date()
+        do {
+            let result = try primary(image)
+            logIfSlow(primaryStart, "实况文本")
+            return result
+        } catch {
+            AppLog.screenshot.error("实况文本不可用，改用 Vision: \(LogRedaction.code(error), privacy: .public) \(error.localizedDescription, privacy: .public)")
+        }
         let start = Date()
         do {
             let result = try engine(image)
@@ -54,7 +65,7 @@ enum ScreenshotOCR {
         }
     }
 
-    /// 进程内识别一次（子进程里跑的也是它）。macOS 26 起走「文档识别」，更早的系统走老的文字识别。
+    /// 备用引擎：Vision 进程内识别一次（子进程里跑的也是它）。macOS 26 起走「文档识别」，更早的系统走老的文字识别。
     ///
     /// 换引擎的依据（2026-12-11 大梁老师反馈「艺术字、漫画字识别不出来」，同图对比实测）：
     /// 老的 VNRecognizeTextRequest 对竖排日文（漫画对白）一个字都认不出，白字黑边的拟声词「ドドドド」
@@ -99,13 +110,15 @@ enum ScreenshotOCR {
     }
 
     /// 在同步调用点等一个 async 结果。调用方本就在后台线程（或子进程里），阻塞它没有代价
-    private static func waitForAsync<T>(_ work: @escaping @Sendable () async throws -> T) throws -> T {
+    static func waitForAsync<T>(timeout: TimeInterval = .infinity, _ work: @escaping @Sendable () async throws -> T) throws -> T {
         let box = AsyncResultBox<T>(), done = DispatchSemaphore(value: 0)
         Task.detached(priority: .userInitiated) {
             do { box.result = .success(try await work()) } catch { box.result = .failure(error) }
             done.signal()
         }
-        done.wait()
+        guard done.wait(timeout: timeout.isFinite ? .now() + timeout : .distantFuture) == .success else {
+            throw err("等待超时")
+        }
         return try box.result!.get()
     }
 

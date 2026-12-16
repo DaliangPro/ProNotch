@@ -1,6 +1,7 @@
 import XCTest
 import AppKit
 import Vision
+import VisionKit
 @testable import ProNotch
 
 /// 截图 OCR 的兜底链路。
@@ -13,7 +14,7 @@ final class ScreenshotOCRTests: XCTestCase {
     /// 进程内抛错 → 交给子进程，结果用子进程的
     func test进程内失败改用子进程() {
         var isolatedCalls = 0
-        let lines = ScreenshotOCR.lines(in: Self.blank, engine: { _ in
+        let lines = ScreenshotOCR.lines(in: Self.blank, primary: Self.unavailable, engine: { _ in
             throw NSError(domain: "com.apple.Vision", code: 13)
         }, isolated: { _ in
             isolatedCalls += 1
@@ -26,7 +27,7 @@ final class ScreenshotOCRTests: XCTestCase {
     /// 进程内成功（哪怕没字）→ 不起子进程
     func test进程内成功不起子进程() {
         var isolatedCalls = 0
-        _ = ScreenshotOCR.lines(in: Self.blank, engine: { _ in [] }, isolated: { _ in
+        _ = ScreenshotOCR.lines(in: Self.blank, primary: Self.unavailable, engine: { _ in [] }, isolated: { _ in
             isolatedCalls += 1
             return []
         })
@@ -35,7 +36,7 @@ final class ScreenshotOCRTests: XCTestCase {
 
     /// 两条路都失败 → 返回空，不崩
     func test两路都失败返回空() {
-        let lines = ScreenshotOCR.lines(in: Self.blank, engine: { _ in
+        let lines = ScreenshotOCR.lines(in: Self.blank, primary: Self.unavailable, engine: { _ in
             throw NSError(domain: "x", code: 13)
         }, isolated: { _ in
             throw NSError(domain: "y", code: 1)
@@ -98,6 +99,77 @@ final class ScreenshotOCRTests: XCTestCase {
         XCTAssertThrowsError(try ScreenshotOCR.recognizeInHelper(Self.blank,
                                                                  executable: URL(fileURLWithPath: "/nonexistent/ProNotch")))
     }
+
+    /// 主引擎可用 → 不碰备用引擎（备用引擎会在 App 里编译模型缓存，正是要避开的）
+    func test主引擎可用时不碰备用() {
+        let lines = ScreenshotOCR.lines(in: Self.blank, primary: { _ in [.init(text: "实况", box: .zero)] },
+                                        engine: { _ in XCTFail("不该走到备用引擎"); return [] },
+                                        isolated: { _ in XCTFail("不该起子进程"); return [] })
+        XCTAssertEqual(lines.map(\.text), ["实况"])
+    }
+
+    /// 主引擎失败 → 用 Vision 的结果
+    func test主引擎失败改用备用() {
+        let lines = ScreenshotOCR.lines(in: Self.blank, primary: Self.unavailable,
+                                        engine: { _ in [.init(text: "备用", box: .zero)] },
+                                        isolated: { _ in XCTFail("不该起子进程"); return [] })
+        XCTAssertEqual(lines.map(\.text), ["备用"])
+    }
+
+    /// 真机实况文本：文字认对，位置与 Vision 同一套坐标（译文按位置盖回原图）。
+    /// 位置取自未公开接口，系统升级后这条失败＝接口变了，线上会自动走备用引擎
+    func test真机实况文本文字与位置() async throws {
+        try XCTSkipUnless(ImageAnalyzer.isSupported, "本机不支持实况文本")
+        let image = OCRModelHealth.sample()
+        let live = try await Self.live(image), vision = try ScreenshotOCR.recognize(image)
+        XCTAssertTrue(OCRModelHealth.isComplete(live), "\(live)")
+        XCTAssertEqual(live.map(\.text), vision.map(\.text))
+        for (a, b) in zip(live, vision) {
+            XCTAssertEqual(a.box.midX, b.box.midX, accuracy: 0.02)
+            XCTAssertEqual(a.box.midY, b.box.midY, accuracy: 0.02)
+        }
+    }
+
+    func test真机实况文本竖排与空白() async throws {
+        try XCTSkipUnless(ImageAnalyzer.isSupported, "本机不支持实况文本")
+        let texts = try await Self.live(Self.renderVertical(["なんだって！？", "本当に信じられない"])).map(\.text).joined()
+        XCTAssertTrue(texts.contains("なんだって"), texts)
+        XCTAssertTrue(texts.contains("信じられない"), texts)
+        let blank = try await Self.live(Self.blank)
+        XCTAssertTrue(blank.isEmpty)
+    }
+
+    /// 主线程上等实况文本会互相等死，必须立刻抛错
+    @MainActor func test主线程调用实况文本直接抛错() {
+        XCTAssertThrowsError(try LiveTextOCR.recognize(Self.blank))
+    }
+
+    func test等待超时抛错() {
+        XCTAssertThrowsError(try ScreenshotOCR.waitForAsync(timeout: 0.05) { try await Task.sleep(for: .seconds(2)) })
+    }
+
+    /// 与 App 里一样放后台线程调
+    private static func live(_ image: CGImage) async throws -> [ScreenshotOCR.Line] {
+        try await Task.detached { try LiveTextOCR.recognize(image) }.value
+    }
+
+    /// 系统改了未公开接口：要抛错换备用引擎，不能崩，也不能当成「没有文字」
+    func test未公开接口变了抛错() {
+        struct Renamed { let analysis = NSObject() }
+        XCTAssertThrowsError(try LiveTextOCR.lines(from: Renamed(), transcript: "有字"))
+        struct OddLines { let analysis = FakeAnalysis([NSObject()]) }
+        XCTAssertThrowsError(try LiveTextOCR.lines(from: OddLines(), transcript: "有字"))
+        struct NoLines { let analysis = FakeAnalysis([]) }
+        XCTAssertThrowsError(try LiveTextOCR.lines(from: NoLines(), transcript: "有字"))
+        XCTAssertEqual(try LiveTextOCR.lines(from: NoLines(), transcript: ""), [])
+    }
+
+    private final class FakeAnalysis: NSObject {
+        @objc let allLines: [NSObject]
+        init(_ lines: [NSObject]) { allLines = lines }
+    }
+
+    private static let unavailable: ScreenshotOCR.Engine = { _ in throw NSError(domain: "LiveTextOCR", code: 0) }
 
     // MARK: - 素材
 

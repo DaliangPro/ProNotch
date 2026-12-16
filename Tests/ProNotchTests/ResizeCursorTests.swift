@@ -118,6 +118,9 @@ final class ResizeCursorTests: XCTestCase {
         for name in files {
             let text = try String(contentsOf: sources.appendingPathComponent(name), encoding: .utf8)
             XCTAssertFalse(text.contains("_windowResize"), "\(name) 又用上私有光标 selector 了")
+            // 唯一破例（大梁老师 2026-12-16 批准）：实况文本的逐行位置没有公开接口，公开接口拼出来的会丢字；
+            // 那里取不到就抛错换 Vision 备用引擎，不会静默退化。上架 App Store 前要先拆掉
+            if name == "ProNotch/Screenshot/LiveTextOCR.swift" { continue }
             XCTAssertFalse(text.contains("NSSelectorFromString"),
                            "\(name) 出现 NSSelectorFromString——私有 API 通常从这里进来")
         }
